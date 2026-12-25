@@ -1,26 +1,39 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  ArrowRightCircle,
   Download,
   Eye,
   EyeOff,
+  FolderKanban,
+  FolderPlus,
   KeyRound,
   RotateCcw,
+  Share2,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { triggerDownloadBytes } from '../services/hwpx/plcHwpxBuilder';
 import { sanitizeFilename } from '../services/hwpx/xmlEscape';
+import type { WorkspaceSummaryMeta } from '../types/plc';
 
 interface BackupRestoreModalProps {
   open: boolean;
   onClose: () => void;
   apiKey: string;
+  activeWorkspaceId?: string;
+  workspacesMeta: WorkspaceSummaryMeta[];
   communityName: string;
   academicYear: number;
   onSaveApiKey: (key: string) => void;
+  onSwitchWorkspace: (id: string) => Promise<void>;
+  onCreateNewWorkspace: (name?: string) => Promise<void>;
+  onRolloverToNextYear: () => Promise<void>;
+  onDeleteWorkspace: (id: string) => Promise<void>;
   onExportBackupJson: () => string;
+  onExportAnonymizedTemplateJson: () => string;
   onImportBackupJson: (jsonText: string) => void;
   onLoadSampleData: () => void;
   onResetToBlank: () => void;
@@ -30,10 +43,17 @@ export function BackupRestoreModal({
   open,
   onClose,
   apiKey,
+  activeWorkspaceId,
+  workspacesMeta,
   communityName,
   academicYear,
   onSaveApiKey,
+  onSwitchWorkspace,
+  onCreateNewWorkspace,
+  onRolloverToNextYear,
+  onDeleteWorkspace,
   onExportBackupJson,
+  onExportAnonymizedTemplateJson,
   onImportBackupJson,
   onLoadSampleData,
   onResetToBlank,
@@ -41,7 +61,9 @@ export function BackupRestoreModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const apiKeyId = useId();
+  const newWsId = useId();
   const [draftKey, setDraftKey] = useState(apiKey);
+  const [newWsName, setNewWsName] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'error';
@@ -104,6 +126,23 @@ export function BackupRestoreModal({
     });
   };
 
+  const handleCreateWorkspace = async () => {
+    await onCreateNewWorkspace(newWsName || `${academicYear} 새 전학공`);
+    setNewWsName('');
+    setStatusMessage({
+      type: 'success',
+      text: '새 전문적 학습공동체 워크스페이스를 생성하고 전환했습니다.',
+    });
+  };
+
+  const handleRollover = async () => {
+    await onRolloverToNextYear();
+    setStatusMessage({
+      type: 'success',
+      text: `${academicYear + 1}학년도 새 워크스페이스로 회원 명단·예산 지침·차년도 제언을 이월했습니다.`,
+    });
+  };
+
   const handleDownloadBackup = () => {
     const json = onExportBackupJson();
     const dateStamp = new Date().toISOString().slice(0, 10);
@@ -111,7 +150,17 @@ export function BackupRestoreModal({
     triggerDownloadBytes(json, filename, 'application/json;charset=utf-8');
     setStatusMessage({
       type: 'success',
-      text: `백업 파일(${filename})을 다운로드했습니다. (API 키는 백업 파일에 포함되지 않습니다)`,
+      text: `전체 백업 파일(${filename})을 다운로드했습니다. (API 키 제외)`,
+    });
+  };
+
+  const handleDownloadTemplate = () => {
+    const json = onExportAnonymizedTemplateJson();
+    const filename = `PLCStudio_비식별공유템플릿_${academicYear}_${sanitizeFilename(communityName)}.json`;
+    triggerDownloadBytes(json, filename, 'application/json;charset=utf-8');
+    setStatusMessage({
+      type: 'success',
+      text: `교사 실명·사진·영수증이 제거된 공유용 템플릿(${filename})을 내보냈습니다.`,
     });
   };
 
@@ -123,12 +172,12 @@ export function BackupRestoreModal({
       onImportBackupJson(text);
       setStatusMessage({
         type: 'success',
-        text: `백업 파일(${file.name})을 성공적으로 복원했습니다.`,
+        text: `백업/템플릿 파일(${file.name})을 성공적으로 불러왔습니다.`,
       });
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : '백업 파일 복원에 실패했습니다.',
+        text: err instanceof Error ? err.message : '파일 복원에 실패했습니다.',
       });
     } finally {
       e.target.value = '';
@@ -142,10 +191,10 @@ export function BackupRestoreModal({
       onClose={onClose}
       {...({ closedby: 'any' } as Record<string, unknown>)}
     >
-      <div className="w-[min(92vw,680px)] rounded-2xl border border-[#E2DFD5] bg-white shadow-2xl overflow-hidden">
+      <div className="w-[min(92vw,720px)] rounded-2xl border border-[#E2DFD5] bg-white shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between border-b border-[#EEECE4] px-6 py-4 bg-[#FAF9F5]">
           <h1 id={titleId} className="text-base font-bold text-[#1C1B18]">
-            API 키 설정 및 연간 데이터 백업·복원
+            API 키 설정 · 다중 전학공 관리 · 백업/복원
           </h1>
           <button
             type="button"
@@ -157,7 +206,7 @@ export function BackupRestoreModal({
           </button>
         </div>
 
-        <div className="max-h-[75dvh] overflow-y-auto p-6 space-y-6">
+        <div className="max-h-[78dvh] overflow-y-auto p-6 space-y-5">
           {statusMessage && (
             <div
               role="status"
@@ -173,17 +222,16 @@ export function BackupRestoreModal({
           )}
 
           {/* Section 1: BYOK Gemini API Key */}
-          <form onSubmit={handleSaveKeySubmit} className="space-y-3 rounded-xl border border-[#E2DFD5] p-4 bg-[#FDFCF9]">
+          <form
+            onSubmit={handleSaveKeySubmit}
+            className="space-y-3 rounded-xl border border-[#E2DFD5] p-4 bg-[#FDFCF9]"
+          >
             <div className="flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-[#1E4D3B]" aria-hidden="true" />
               <h2 className="text-sm font-bold text-[#1C1B18]">
-                Google AI Studio API 키 (BYOK · gemini-3.5-flash-lite)
+                Google AI Studio API 키 (BYOK · gemini-3.5-flash-lite &amp; transcribe-1)
               </h2>
             </div>
-            <p className="text-xs leading-relaxed text-[#5C5A52]">
-              무료 API 키를 입력하면 연초 계획서 생성, 활동록 행정 문체 정리, 다건 영수증 배치 OCR·Zoom 재판독,
-              연말 결과보고서 1M 종합을 바로 사용할 수 있습니다. 키는 이 브라우저에만 저장되며 JSON 백업에는 포함되지 않습니다.
-            </p>
 
             <div className="space-y-1.5">
               <label htmlFor={apiKeyId} className="block text-xs font-semibold text-[#1C1B18]">
@@ -228,13 +276,13 @@ export function BackupRestoreModal({
               <div className="flex items-center justify-between pt-1 text-[11px] text-[#5C5A52]">
                 <span className="inline-flex items-center gap-1 text-[#1E4D3B]">
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  회원 교사 실명 및 원본 영수증 카드번호는 API로 전송되지 않습니다.
+                  교사 실명 및 원본 영수증 카드번호는 API로 절대 전송되지 않습니다.
                 </span>
                 <a
                   href="https://aistudio.google.com/apikey"
                   target="_blank"
                   rel="noreferrer"
-                  className="underline font-medium text-[#1E4D3B] hover:text-[#163B2D]"
+                  className="underline font-medium text-[#1E4D3B]"
                 >
                   키 발급받기 ↗
                 </a>
@@ -242,16 +290,94 @@ export function BackupRestoreModal({
             </div>
           </form>
 
-          {/* Section 2: JSON Backup & Restore */}
+          {/* Section 2: Multi-PLC & Multi-Year Manager (P1) */}
+          <div className="space-y-3 rounded-xl border border-[#E2DFD5] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FolderKanban className="h-4 w-4 text-[#1E4D3B]" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-[#1C1B18]">
+                  다중 전학공 · 다년도 워크스페이스 관리 ({workspacesMeta.length}개 보관 중)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={handleRollover}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E4D3B]/30 bg-[#EAF1EE] px-3 py-1.5 text-xs font-semibold text-[#1E4D3B] hover:bg-[#DDE9E3] cursor-pointer"
+              >
+                <ArrowRightCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                {academicYear + 1}학년도로 이월(Rollover)
+              </button>
+            </div>
+
+            <div className="flex gap-2">
+              <label htmlFor={newWsId} className="sr-only">
+                새 공동체 이름
+              </label>
+              <input
+                id={newWsId}
+                type="text"
+                value={newWsName}
+                onChange={(e) => setNewWsName(e.target.value)}
+                placeholder="새 전학공 이름 (예: 5학년 학년수업연구회)"
+                className="flex-1 rounded-lg border border-[#D6D2C4] px-3 py-1.5 text-xs text-[#1C1B18]"
+              />
+              <button
+                type="button"
+                onClick={handleCreateWorkspace}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#1C1B18] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#33312B] cursor-pointer"
+              >
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                새 전학공 추가
+              </button>
+            </div>
+
+            {workspacesMeta.length > 0 && (
+              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                {workspacesMeta.map((ws) => {
+                  const isActive = ws.id === activeWorkspaceId;
+                  return (
+                    <div
+                      key={ws.id}
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                        isActive
+                          ? 'border-[#1E4D3B] bg-[#EAF1EE]/50 font-semibold'
+                          : 'border-[#EEECE4] bg-[#FAF9F5]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSwitchWorkspace(ws.id)}
+                        className="flex-1 text-left truncate cursor-pointer"
+                      >
+                        <span className="text-[#1E4D3B] mr-1.5">[{ws.academicYear}]</span>
+                        <span className="text-[#1C1B18]">{ws.communityName}</span>
+                        <span className="ml-2 text-[11px] font-normal text-[#5C5A52]">
+                          ({ws.schoolName} · 활동 {ws.sessionCount}회 · 영수증 {ws.receiptCount}건)
+                        </span>
+                      </button>
+                      {workspacesMeta.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteWorkspace(ws.id)}
+                          aria-label={`${ws.communityName} 삭제`}
+                          className="rounded p-1 text-[#5C5A52] hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Section 3: JSON Backup, Anonymized Template & Restore */}
           <div className="space-y-3 rounded-xl border border-[#E2DFD5] p-4">
             <h2 className="text-sm font-bold text-[#1C1B18]">
-              1년 누적 데이터 JSON 백업 / 복원 (유실 방지)
+              JSON 백업 / 복원 &amp; 동료 교사 공유용 비식별 템플릿
             </h2>
-            <p className="text-xs leading-relaxed text-[#5C5A52]">
-              1년간 브라우저 IndexedDB에 누적한 계획서·월별 활동록·압축 활동 사진·영수증 정산 내역을
-              단일 JSON 파일로 저장해 PC 교체나 학기 이동 시 안전하게 복원할 수 있습니다.
-            </p>
-            <div className="flex flex-wrap gap-2.5 pt-1">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={handleDownloadBackup}
@@ -261,9 +387,18 @@ export function BackupRestoreModal({
                 전체 데이터 JSON 백업
               </button>
 
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E4D3B]/30 bg-white px-3.5 py-2 text-xs font-semibold text-[#1E4D3B] hover:bg-[#EAF1EE]/60 cursor-pointer"
+              >
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                비식별 공유 템플릿 내보내기
+              </button>
+
               <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer">
                 <Upload className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
-                <span>JSON 백업 불러오기</span>
+                <span>JSON 불러오기</span>
                 <input
                   type="file"
                   accept="application/json,.json"
@@ -274,63 +409,58 @@ export function BackupRestoreModal({
             </div>
           </div>
 
-          {/* Section 3: Sample & Reset */}
-          <div className="space-y-3 rounded-xl border border-[#E2DFD5] p-4">
-            <h2 className="text-sm font-bold text-[#1C1B18]">샘플 데이터 체험 및 초기화</h2>
-            <div className="flex flex-wrap items-center gap-2.5">
+          {/* Section 4: Sample & Reset */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2DFD5] p-4">
+            <button
+              type="button"
+              onClick={() => {
+                onLoadSampleData();
+                setStatusMessage({
+                  type: 'success',
+                  text: '경상북도교육청 기준 100만 원 · 6회차 · 12건 영수증 샘플 데이터를 불러왔습니다.',
+                });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E4D3B]/30 bg-[#EAF1EE] px-3.5 py-2 text-xs font-semibold text-[#1E4D3B] hover:bg-[#DDE9E3] cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              경북교육청 샘플 데이터 불러오기
+            </button>
+
+            {!confirmReset ? (
               <button
                 type="button"
-                onClick={() => {
-                  onLoadSampleData();
-                  setStatusMessage({
-                    type: 'success',
-                    text: '100만 원 지원금 · 6회차 활동 · 12건 영수증(집행률 84.2%) 샘플 데이터를 불러왔습니다.',
-                  });
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E4D3B]/30 bg-[#EAF1EE] px-3.5 py-2 text-xs font-semibold text-[#1E4D3B] hover:bg-[#DDE9E3] cursor-pointer"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
               >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                샘플 전학공 데이터 불러오기
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                현재 워크스페이스 비우기
               </button>
-
-              {!confirmReset ? (
+            ) : (
+              <div className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5">
+                <span className="text-xs font-medium text-red-800">현재 기록을 비울까요?</span>
                 <button
                   type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                  onClick={() => {
+                    onResetToBlank();
+                    setConfirmReset(false);
+                    setStatusMessage({
+                      type: 'success',
+                      text: '현재 워크스페이스를 빈 양식으로 초기화했습니다.',
+                    });
+                  }}
+                  className="rounded bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  빈 워크스페이스로 초기화
+                  초기화 확인
                 </button>
-              ) : (
-                <div className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5">
-                  <span className="text-xs font-medium text-red-800">
-                    모든 기록을 비울까요?
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onResetToBlank();
-                      setConfirmReset(false);
-                      setStatusMessage({
-                        type: 'success',
-                        text: '새 빈 워크스페이스로 초기화했습니다.',
-                      });
-                    }}
-                    className="rounded bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800 cursor-pointer"
-                  >
-                    초기화 확인
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="rounded border border-red-200 bg-white px-2 py-1 text-[11px] font-medium text-red-800 cursor-pointer"
-                  >
-                    취소
-                  </button>
-                </div>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="rounded border border-red-200 bg-white px-2 py-1 text-[11px] font-medium text-red-800 cursor-pointer"
+                >
+                  취소
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

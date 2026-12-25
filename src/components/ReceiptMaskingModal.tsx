@@ -13,7 +13,9 @@ import { ocrReceiptBatch } from '../services/gemini/plcPipeline';
 import {
   getDefaultReceiptMasks,
   readFileAsDataUrl,
+  RECEIPT_MASK_PRESETS,
   renderMaskedReceiptImage,
+  type ReceiptMaskPresetId,
 } from '../services/privacy/receiptCanvasMasker';
 import type { ActivitySessionLog, MaskRect, ParsedReceipt } from '../types/plc';
 
@@ -151,10 +153,10 @@ export function ReceiptMaskingModal({
     );
   };
 
-  const resetMasks = (itemId: string) => {
+  const applyMaskPreset = (itemId: string, presetId: ReceiptMaskPresetId) => {
     setQueue((prev) =>
       prev.map((item) =>
-        item.id === itemId ? { ...item, masks: getDefaultReceiptMasks() } : item,
+        item.id === itemId ? { ...item, masks: getDefaultReceiptMasks(presetId) } : item,
       ),
     );
   };
@@ -426,18 +428,28 @@ export function ReceiptMaskingModal({
               {/* Right interactive masking canvas */}
               {selectedItem && (
                 <div className="lg:col-span-8 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#1C1B18]">
-                      이미지 위를 드래그해 카드번호·결제자 영역 추가 마스킹
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => resetMasks(selectedItem.id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#D6D2C4] bg-white px-2.5 py-1 text-[11px] font-medium text-[#5C5A52] hover:bg-[#F6F5F1] cursor-pointer"
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      기본 하단 가림막 복원
-                    </button>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#1C1B18]">
+                        이미지 위를 드래그해 추가 마스킹 · 영수증 유형별 프리셋 선택
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {RECEIPT_MASK_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          title={preset.description}
+                          onClick={() => applyMaskPreset(selectedItem.id, preset.id)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#D6D2C4] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1C1B18] hover:border-[#1E4D3B] hover:bg-[#EAF1EE]/50 cursor-pointer"
+                        >
+                          {preset.id === 'card_slip' && (
+                            <RotateCcw className="h-3 w-3 text-[#1E4D3B]" aria-hidden="true" />
+                          )}
+                          <span>{preset.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="flex justify-center rounded-xl border border-[#E2DFD5] bg-[#1C1B18]/5 p-3">

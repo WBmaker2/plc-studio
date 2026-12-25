@@ -6,6 +6,8 @@ import {
   type BudgetRuleLimits,
   type BudgetViolation,
   type CategoryBudgetSummary,
+  type LocalMember,
+  type MemberHoursSummary,
   type ParsedReceipt,
   type ReceiptAuditResult,
 } from '../../types/plc';
@@ -20,13 +22,15 @@ export function formatKRW(amount: number): string {
 }
 
 /**
- * 결정론적 전문적 학습공동체 예산·규정 1원 단위 검산 엔진.
- * AI OCR 결과와 무관하게 TypeScript 정수 산술로 집행액·잔액·집행률·1인당 협의비 상한·협의비 비중을 100% 검산합니다.
+ * 결정론적 전문적 학습공동체 예산·규정·회원별 이수시간 1원 단위 검산 엔진.
+ * AI OCR 결과와 무관하게 TypeScript 정수 산술로 집행액·잔액·집행률·1인당 협의비 상한·
+ * 협의비 비중·일회성 몰아쓰기·회원별 직무연수 이수시간(80% 출석 기준)을 100% 검산합니다.
  */
 export function auditPlcBudget(
   budgetRules: BudgetRuleLimits,
   logs: ActivitySessionLog[],
   receipts: ParsedReceipt[],
+  members: LocalMember[] = [],
 ): BudgetAuditReport {
   const sessionById = new Map<string, ActivitySessionLog>();
   for (const log of logs) {
@@ -34,6 +38,16 @@ export function auditPlcBudget(
   }
 
   const totalGrant = Math.max(0, Math.trunc(budgetRules.totalGrant));
+  const targetTrainingHours = Math.max(1, budgetRules.targetTrainingHours ?? 15);
+  const minAttendanceRatePercent = Math.min(
+    100,
+    Math.max(1, budgetRules.minAttendanceRatePercent ?? 80),
+  );
+  const maxSingleReceiptRatioPercent = Math.min(
+    100,
+    Math.max(10, budgetRules.maxSingleReceiptRatioPercent ?? 50),
+  );
+
   const totalAllocated = BUDGET_CATEGORIES.reduce(
     (acc, cat) => acc + Math.max(0, Math.trunc(budgetRules.categoryAllocations[cat] ?? 0)),
     0,
@@ -109,11 +123,30 @@ export function auditPlcBudget(
       violations.push(v);
     }
 
-    // 3) 협의비(다과비) 1인 1회 상한 검산 (정수 곱셈으로 부동소수점 오차 배제)
+    // 3) 단일 영수증 일회성 몰아쓰기 방지 점검 (경상북도교육청 지침 반영)
+    if (
+      totalGrant > 0 &&
+      receiptAmount * 100 > totalGrant * maxSingleReceiptRatioPercent
+    ) {
+      const ratio = roundToOneDecimal((receiptAmount / totalGrant) * 100);
+      const v: BudgetViolation = {
+        code: 'SINGLE_RECEIPT_CONCENTRATION',
+        severity: 'warning',
+        receiptId: receipt.id,
+        category: receipt.budgetCategory,
+        message: `[${receipt.merchantName}] 단일 건 예산 집중 집행 주의 (${ratio.toFixed(1)}% > 권고 ${maxSingleReceiptRatioPercent}%)`,
+        detail: '일회성 몰아쓰기 집행은 정산 시 소명이 필요할 수 있습니다. 연중 균형 집행 여부를 확인하세요.',
+      };
+      receiptViolations.push(v);
+      violations.push(v);
+    }
+
+    // 4) 협의비(다과비) 1인 1회 상한 검산 (정수 곱셈으로 부동소수점 오차 배제)
     if (receipt.budgetCategory === 'REFRESHMENT') {
       if (attendeeCount && attendeeCount > 0) {
         perPersonAmount = Math.round(receiptAmount / attendeeCount);
-        const maxAllowedTotal = attendeeCount * Math.max(0, Math.trunc(budgetRules.maxRefreshmentPerPerson));
+        const maxAllowedTotal =
+          attendeeCount * Math.max(0, Math.trunc(budgetRules.maxRefreshmentPerPerson));
         if (receiptAmount > maxAllowedTotal) {
           isRefreshmentPerPersonExceeded = true;
           const exactPerPerson = Math.ceil(receiptAmount / attendeeCount);
@@ -154,7 +187,7 @@ export function auditPlcBudget(
     };
   }
 
-  // 4) 목별 합계 및 배정액 초과 여부 검산
+  // 5) 목별 합계 및 배정액 초과 여부 검산
   const categorySummaries: CategoryBudgetSummary[] = BUDGET_CATEGORIES.map((category) => {
     const allocated = Math.max(0, Math.trunc(budgetRules.categoryAllocations[category] ?? 0));
     const spent = spentByCategory[category] ?? 0;
@@ -185,7 +218,7 @@ export function auditPlcBudget(
     };
   });
 
-  // 5) 총 지원금 대비 잔액 마이너스(초과) 검산
+  // 6) 총 지원금 대비 잔액 마이너스(초과) 검산
   const totalRemaining = totalGrant - totalSpent;
   const executionRatePercent =
     totalGrant > 0 ? roundToOneDecimal((totalSpent / totalGrant) * 100) : totalSpent > 0 ? 100 : 0;
@@ -200,7 +233,7 @@ export function auditPlcBudget(
     });
   }
 
-  // 6) 총 지원금 대비 협의비(다과비) 비중 상한 검산
+  // 7) 총 지원금 대비 협의비(다과비) 비중 상한 검산
   const refreshmentSpent = spentByCategory['REFRESHMENT'] ?? 0;
   const refreshmentRatioPercent =
     totalGrant > 0
@@ -208,7 +241,6 @@ export function auditPlcBudget(
       : refreshmentSpent > 0
         ? 100
         : 0;
-  // 정수 비교: refreshmentSpent * 100 > totalGrant * maxRefreshmentRatioPercent
   const isRefreshmentRatioExceeded =
     totalGrant > 0
       ? refreshmentSpent * 100 > totalGrant * budgetRules.maxRefreshmentRatioPercent
@@ -235,6 +267,48 @@ export function auditPlcBudget(
     logs.reduce((sum, l) => sum + (Number.isFinite(l.durationHours) ? l.durationHours : 0), 0),
   );
 
+  // 8) 회원별 누적 이수시간 & 직무연수 이수 기준(편성 시수의 80% 이상) 자동 산출
+  const requiredHoursForCredit = roundToOneDecimal(
+    (targetTrainingHours * minAttendanceRatePercent) / 100,
+  );
+
+  const memberHours: MemberHoursSummary[] = members.map((member) => {
+    let attendedSessions = 0;
+    let accumulatedHours = 0;
+    for (const log of logs) {
+      if (log.attendeeIds.includes(member.id)) {
+        attendedSessions += 1;
+        accumulatedHours += Number.isFinite(log.durationHours) ? log.durationHours : 0;
+      }
+    }
+    const roundedHours = roundToOneDecimal(accumulatedHours);
+    const attendanceRatePercent =
+      totalSessions > 0 ? roundToOneDecimal((attendedSessions / totalSessions) * 100) : 0;
+    const meetsHoursTarget = roundedHours >= requiredHoursForCredit;
+    const meetsAttendanceTarget =
+      totalSessions > 0 && attendanceRatePercent >= minAttendanceRatePercent;
+    const isQualified = meetsHoursTarget && meetsAttendanceTarget;
+
+    return {
+      memberId: member.id,
+      name: member.name || '(미기재)',
+      role: member.role,
+      subjectOrGrade: member.subjectOrGrade || '-',
+      attendedSessions,
+      totalSessions,
+      attendanceRatePercent,
+      accumulatedHours: roundedHours,
+      targetHours: targetTrainingHours,
+      minAttendanceRatePercent,
+      requiredHoursForCredit,
+      meetsHoursTarget,
+      meetsAttendanceTarget,
+      isQualified,
+    };
+  });
+
+  const qualifiedMemberCount = memberHours.filter((m) => m.isQualified).length;
+
   return {
     totalGrant,
     totalAllocated,
@@ -245,10 +319,14 @@ export function auditPlcBudget(
     refreshmentRatioPercent,
     maxRefreshmentRatioPercent: budgetRules.maxRefreshmentRatioPercent,
     maxRefreshmentPerPerson: budgetRules.maxRefreshmentPerPerson,
+    targetTrainingHours,
+    minAttendanceRatePercent,
     isRefreshmentRatioExceeded,
     isTotalBudgetExceeded,
     categorySummaries,
     receiptAudits,
+    memberHours,
+    qualifiedMemberCount,
     violations,
     errorCount,
     warningCount,

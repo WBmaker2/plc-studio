@@ -272,6 +272,7 @@ export const finalReportJsonSchema = {
  * 전체 워크스페이스 JSON 백업/복원 검증 스키마
  */
 export const workspaceBackupSchema = z.object({
+  id: z.string().optional(),
   version: z.string(),
   updatedAt: z.string(),
   config: z.object({
@@ -283,6 +284,8 @@ export const workspaceBackupSchema = z.object({
     operatingPeriod: z.string(),
     meetingSchedule: z.string(),
     leaderMemo: z.string(),
+    includeApprovalBox: z.boolean().optional(),
+    approvalRoles: z.array(z.string()).optional(),
     members: z.array(
       z.object({
         id: z.string(),
@@ -293,6 +296,9 @@ export const workspaceBackupSchema = z.object({
       }),
     ),
     budgetRules: z.object({
+      officePresetId: z
+        .enum(['GYEONGBUK_15', 'GYEONGBUK_30', 'GYEONGGI', 'SEOUL', 'INCHEON', 'CUSTOM'])
+        .optional(),
       totalGrant: z.number().min(0),
       categoryAllocations: z.object({
         BOOK: z.number().min(0),
@@ -303,6 +309,9 @@ export const workspaceBackupSchema = z.object({
       }),
       maxRefreshmentPerPerson: z.number().min(0),
       maxRefreshmentRatioPercent: z.number().min(0).max(100),
+      targetTrainingHours: z.number().min(1).max(200).optional(),
+      minAttendanceRatePercent: z.number().min(1).max(100).optional(),
+      maxSingleReceiptRatioPercent: z.number().min(10).max(100).optional(),
     }),
     annualPlan: z.object({
       purpose: z.string(),

@@ -8,19 +8,49 @@ export interface MaskedImageResult {
   byteSize: number;
 }
 
+export type ReceiptMaskPresetId = 'card_slip' | 'online_invoice' | 'dual_edge' | 'clear';
+
+export const RECEIPT_MASK_PRESETS: Array<{
+  id: ReceiptMaskPresetId;
+  label: string;
+  description: string;
+  rects: MaskRect[];
+}> = [
+  {
+    id: 'card_slip',
+    label: '카드전표 하단',
+    description: '오프라인 법인·학교카드 영수증 하단 카드번호·승인번호 영역 가림',
+    rects: [{ x: 0.05, y: 0.72, width: 0.9, height: 0.14 }],
+  },
+  {
+    id: 'online_invoice',
+    label: '온라인 명세서 상단',
+    description: '쇼핑몰 거래명세서·카드전표 상단 구매자·연락처·결제카드 영역 가림',
+    rects: [{ x: 0.04, y: 0.14, width: 0.92, height: 0.15 }],
+  },
+  {
+    id: 'dual_edge',
+    label: '상단+하단 이중 가림',
+    description: '주문자(상단)와 카드·승인번호(하단)를 동시에 가림',
+    rects: [
+      { x: 0.04, y: 0.12, width: 0.92, height: 0.12 },
+      { x: 0.04, y: 0.74, width: 0.92, height: 0.14 },
+    ],
+  },
+  {
+    id: 'clear',
+    label: '가림막 비우기',
+    description: '모든 기본 가림막 제거 후 직접 드래그로 지정',
+    rects: [],
+  },
+];
+
 /**
  * 한국 법인카드·학교카드 영수증의 하단부(카드번호·승인번호·결제자 성명)에 대한 기본 가림막 영역.
- * 사용자가 모달에서 자유롭게 위치/크기를 조정하거나 새 가림막을 추가/삭제할 수 있습니다.
  */
-export function getDefaultReceiptMasks(): MaskRect[] {
-  return [
-    {
-      x: 0.05,
-      y: 0.72,
-      width: 0.9,
-      height: 0.14,
-    },
-  ];
+export function getDefaultReceiptMasks(presetId: ReceiptMaskPresetId = 'card_slip'): MaskRect[] {
+  const found = RECEIPT_MASK_PRESETS.find((p) => p.id === presetId);
+  return (found?.rects ?? RECEIPT_MASK_PRESETS[0]!.rects).map((r) => ({ ...r }));
 }
 
 function loadImageFromFile(file: File | Blob): Promise<HTMLImageElement> {

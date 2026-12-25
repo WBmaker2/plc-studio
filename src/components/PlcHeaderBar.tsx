@@ -1,68 +1,99 @@
 import {
   AlertTriangle,
+  Award,
   CheckCircle2,
   Database,
+  FolderKanban,
   KeyRound,
   Package,
   ShieldCheck,
 } from 'lucide-react';
+import { getPresetById } from '../data/budgetPresets';
 import { formatKRW } from '../services/budget/plcBudgetEngine';
-import type { BudgetAuditReport, PlcConfig } from '../types/plc';
+import type { BudgetAuditReport, PlcConfig, WorkspaceSummaryMeta } from '../types/plc';
 
 interface PlcHeaderBarProps {
+  workspaceId?: string;
+  workspacesMeta: WorkspaceSummaryMeta[];
   config: PlcConfig;
   audit: BudgetAuditReport;
   hasApiKey: boolean;
   saveStatus: 'saved' | 'saving' | 'error';
   isExportingZip: boolean;
+  onSwitchWorkspace: (id: string) => void;
   onOpenSettings: () => void;
   onExportZip: () => void;
 }
 
 export function PlcHeaderBar({
+  workspaceId,
+  workspacesMeta,
   config,
   audit,
   hasApiKey,
   saveStatus,
   isExportingZip,
+  onSwitchWorkspace,
   onOpenSettings,
   onExportZip,
 }: PlcHeaderBarProps) {
   const hasErrors = audit.errorCount > 0;
   const hasWarnings = audit.warningCount > 0;
+  const preset = getPresetById(config.budgetRules.officePresetId);
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-[#E2DFD5] bg-[#FFFFFF]/95 backdrop-blur-md">
       <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Brand & Community Identity */}
+          {/* Brand & Multi-PLC Switcher */}
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1E4D3B] text-white font-bold text-sm tracking-tight shadow-xs">
               PLC
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-base font-bold tracking-tight text-[#1C1B18]">
                   PLCStudio
                 </span>
                 <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#EAF1EE] px-2 py-0.5 text-[11px] font-semibold text-[#1E4D3B]">
                   <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                  로컬 마스킹 · 비식별
+                  {preset.shortLabel}
                 </span>
                 <span className="text-[11px] text-[#5C5A52]">
                   {saveStatus === 'saving'
                     ? '저장 중…'
                     : saveStatus === 'error'
                       ? '저장 오류'
-                      : 'IndexedDB 자동 보관'}
+                      : 'IndexedDB 로컬 보관'}
                 </span>
               </div>
-              <p className="truncate text-xs text-[#5C5A52]">
-                {config.schoolName || '학교명 미입력'} · {config.academicYear}학년도{' '}
-                <strong className="font-semibold text-[#1C1B18]">
-                  {config.communityName || '전문적 학습공동체'}
-                </strong>
-              </p>
+
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#5C5A52]">
+                {workspacesMeta.length > 1 ? (
+                  <label className="inline-flex items-center gap-1.5">
+                    <FolderKanban className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
+                    <span className="sr-only">활성 전학공 워크스페이스 전환</span>
+                    <select
+                      value={workspaceId ?? workspacesMeta[0]?.id ?? ''}
+                      onChange={(e) => onSwitchWorkspace(e.target.value)}
+                      className="max-w-[260px] truncate rounded-md border border-[#D6D2C4] bg-[#FAF9F5] px-2 py-0.5 text-xs font-semibold text-[#1C1B18]"
+                    >
+                      {workspacesMeta.map((ws) => (
+                        <option key={ws.id} value={ws.id}>
+                          [{ws.academicYear}] {ws.communityName} ({ws.schoolName})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <p className="truncate">
+                    {config.schoolName || '학교명 미입력'} · {config.academicYear}학년도{' '}
+                    <strong className="font-semibold text-[#1C1B18]">
+                      {config.communityName || '전문적 학습공동체'}
+                    </strong>
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
@@ -87,7 +118,7 @@ export function PlcHeaderBar({
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] transition hover:bg-[#F6F5F1] cursor-pointer"
             >
               <Database className="h-3.5 w-3.5 text-[#5C5A52]" aria-hidden="true" />
-              <span>JSON 백업</span>
+              <span>전학공 관리 · 백업</span>
             </button>
 
             <button
@@ -97,12 +128,12 @@ export function PlcHeaderBar({
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E4D3B] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#163B2D] disabled:opacity-60 cursor-pointer"
             >
               <Package className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isExportingZip ? 'ZIP 생성 중…' : '4종 .hwpx ZIP'}</span>
+              <span>{isExportingZip ? 'ZIP 생성 중…' : '5종 .hwpx ZIP'}</span>
             </button>
           </div>
         </div>
 
-        {/* Live Annual Progress & Compliance Ribbon */}
+        {/* Live Annual Progress, Training Hours & Compliance Ribbon */}
         <div
           className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#EEECE4] pt-2.5 text-xs"
           aria-label="연간 전학공 진행 및 예산 검산 현황"
@@ -111,6 +142,14 @@ export function PlcHeaderBar({
             <span className="text-[#5C5A52]">총 활동</span>
             <strong className="font-bold">
               {audit.totalSessions}회 ({audit.totalHours}시간)
+            </strong>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-md bg-[#F6F5F1] px-2.5 py-1.5 text-[#1C1B18] tabular-nums">
+            <Award className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
+            <span className="text-[#5C5A52]">직무연수 이수</span>
+            <strong className="font-bold text-[#1E4D3B]">
+              {audit.qualifiedMemberCount}/{audit.memberHours.length}명
             </strong>
           </div>
 
@@ -154,7 +193,7 @@ export function PlcHeaderBar({
             </span>
           </div>
 
-          <div className="ml-auto hidden md:flex items-center gap-1.5 text-[11px] text-[#5C5A52] tabular-nums">
+          <div className="ml-auto hidden lg:flex items-center gap-1.5 text-[11px] text-[#5C5A52] tabular-nums">
             <span>협의비 비중</span>
             <strong
               className={

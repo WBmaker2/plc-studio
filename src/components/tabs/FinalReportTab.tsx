@@ -1,8 +1,10 @@
 import { useId, useState } from 'react';
 import {
   CheckCircle2,
+  ClipboardCopy,
   Cpu,
   FileDown,
+  FileImage,
   Loader2,
   Package,
   Plus,
@@ -10,6 +12,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { buildEdufineAnnualSettlementDraft } from '../../services/budget/edufineDraftBuilder';
 import { formatKRW } from '../../services/budget/plcBudgetEngine';
 import { synthesizeFinalReport } from '../../services/gemini/plcPipeline';
 import type {
@@ -19,6 +22,7 @@ import type {
   PlcConfig,
   PlcFinalReport,
 } from '../../types/plc';
+import { MemberHoursCard } from '../budget/MemberHoursCard';
 
 interface FinalReportTabProps {
   config: PlcConfig;
@@ -28,6 +32,7 @@ interface FinalReportTabProps {
   apiKey: string;
   onSetFinalReport: (report: PlcFinalReport | null) => void;
   onDownloadReportHwpx: () => void;
+  onDownloadEvidenceHwpx: () => void;
   onDownloadAllZip: () => void;
   onOpenApiKeyModal: () => void;
 }
@@ -40,6 +45,7 @@ export function FinalReportTab({
   apiKey,
   onSetFinalReport,
   onDownloadReportHwpx,
+  onDownloadEvidenceHwpx,
   onDownloadAllZip,
   onOpenApiKeyModal,
 }: FinalReportTabProps) {
@@ -230,6 +236,24 @@ export function FinalReportTab({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    buildEdufineAnnualSettlementDraft(config, audit),
+                  );
+                  setStatusMsg('K-에듀파인 정산 보고 내부결재 기안문을 클립보드에 복사했습니다.');
+                  setErrorMsg(null);
+                } catch {
+                  setErrorMsg('클립보드 복사에 실패했습니다.');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
+            >
+              <ClipboardCopy className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
+              정산 기안문 복사
+            </button>
+            <button
+              type="button"
               onClick={onDownloadReportHwpx}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
             >
@@ -238,11 +262,19 @@ export function FinalReportTab({
             </button>
             <button
               type="button"
+              onClick={onDownloadEvidenceHwpx}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
+            >
+              <FileImage className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
+              5_증빙철.hwpx
+            </button>
+            <button
+              type="button"
               onClick={onDownloadAllZip}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#1C1B18] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#33312B] cursor-pointer"
             >
               <Package className="h-3.5 w-3.5" aria-hidden="true" />
-              4종 전체 일괄 ZIP
+              5종 전체 일괄 ZIP
             </button>
             <button
               type="button"
@@ -455,7 +487,10 @@ export function FinalReportTab({
           />
         </div>
 
-        {/* Section 5 & 6: Reflections & Next Year Suggestions */}
+        {/* Section 5: Member Training Hours Ledger */}
+        <MemberHoursCard audit={audit} />
+
+        {/* Section 6 & 7: Reflections & Next Year Suggestions */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <label htmlFor={`${baseId}-ref`} className="block text-sm font-bold text-[#1C1B18]">

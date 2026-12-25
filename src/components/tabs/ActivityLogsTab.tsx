@@ -1,30 +1,37 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   Calendar,
   Camera,
   Clock,
+  FileAudio,
   FileDown,
   Loader2,
   MapPin,
+  Mic,
   Plus,
   Receipt,
   Sparkles,
+  Square,
   Trash2,
   Users,
 } from 'lucide-react';
+import { transcribeAudioToActivityLog } from '../../services/gemini/audioLogPipeline';
 import { polishActivityLogMemo } from '../../services/gemini/plcPipeline';
 import { compressActivityPhoto } from '../../services/privacy/receiptCanvasMasker';
 import type {
   ActivityPhoto,
   ActivitySessionLog,
+  BudgetAuditReport,
   ParsedReceipt,
   PlcConfig,
 } from '../../types/plc';
+import { MemberHoursCard } from '../budget/MemberHoursCard';
 
 interface ActivityLogsTabProps {
   config: PlcConfig;
   logs: ActivitySessionLog[];
   receipts: ParsedReceipt[];
+  audit: BudgetAuditReport;
   apiKey: string;
   onAddLog: (log: ActivitySessionLog) => void;
   onUpdateLog: (id: string, updater: (prev: ActivitySessionLog) => ActivitySessionLog) => void;
@@ -46,6 +53,7 @@ export function ActivityLogsTab({
   config,
   logs,
   receipts,
+  audit,
   apiKey,
   onAddLog,
   onUpdateLog,
@@ -56,6 +64,10 @@ export function ActivityLogsTab({
   const formId = useId();
   const [selectedLogId, setSelectedLogId] = useState<string | null>(logs[logs.length - 1]?.id ?? null);
   const [polishingId, setPolishingId] = useState<string | null>(null);
+  const [transcribingId, setTranscribingId] = useState<string | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -140,6 +152,108 @@ export function ActivityLogsTab({
       setStatusMessage(null);
     } finally {
       setPolishingId(null);
+    }
+  };
+
+  const handleProcessAudioBlob = async (
+    log: ActivitySessionLog,
+    blob: Blob,
+    fileName?: string,
+  ) => {
+    if (!apiKey.trim()) {
+      setErrorMessage('협의회 음성 → 활동록 변환에는 Gemini API 키가 필요합니다.');
+      return;
+    }
+
+    setTranscribingId(log.id);
+    setErrorMessage(null);
+    setStatusMessage('협의회 녹음 음성을 전사하고 비식별 활동록으로 정리 중...');
+
+    try {
+      const result = await transcribeAudioToActivityLog(
+        apiKey,
+        config,
+        blob,
+        {
+          fileName,
+          sessionNumber: log.sessionNumber,
+          date: log.date,
+          durationHours: log.durationHours,
+          attendeeCount: log.attendeeCount,
+          hintTopic: log.topic,
+        },
+        (msg) => setStatusMessage(msg),
+      );
+
+      onUpdateLog(log.id, (prev) => ({
+        ...prev,
+        rawMemo: prev.rawMemo
+          ? `${prev.rawMemo}\n\n[음성 전사 요약]\n${result.transcriptPreview}`
+          : `[음성 전사 요약]\n${result.transcriptPreview}`,
+        topic: result.polished.topic,
+        formalSummary: result.polished.formalSummary,
+        discussionPoints: result.polished.discussionPoints,
+        actionItems: result.polished.actionItems,
+        updatedAt: new Date().toISOString(),
+      }));
+      setStatusMessage(
+        `제${log.sessionNumber}회차 음성 녹음이 공문 활동록으로 자동 정리되었습니다 (${result.engineUsed}).`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : '음성 활동록 변환에 실패했습니다.');
+      setStatusMessage(null);
+    } finally {
+      setTranscribingId(null);
+    }
+  };
+
+  const handleAudioFileUpload = async (
+    log: ActivitySessionLog,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    await handleProcessAudioBlob(log, file, file.name);
+  };
+
+  const handleToggleRecording = async (log: ActivitySessionLog) => {
+    if (isRecording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setErrorMessage('이 브라우저에서는 마이크 녹음을 지원하지 않습니다. 녹음 파일 업로드를 이용해 주세요.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        if (blob.size > 0) {
+          void handleProcessAudioBlob(log, blob, `recording_session_${log.sessionNumber}.webm`);
+        }
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      setErrorMessage(null);
+      setStatusMessage('마이크 녹음 중입니다... 협의 요약을 말씀하신 뒤 [녹음 중지 & 변환]을 눌러주세요.');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? `마이크 권한 오류: ${err.message}` : '마이크를 시작할 수 없습니다.',
+      );
     }
   };
 
@@ -500,25 +614,66 @@ export function ActivityLogsTab({
                 </fieldset>
               )}
 
-              {/* Quick raw memo + Stage 1-B polish CTA */}
-              <div className="rounded-xl border border-[#1E4D3B]/25 bg-[#F4F8F6] p-4 space-y-2.5">
+              {/* Quick raw memo + Audio-to-Log + Stage 1-B polish CTA */}
+              <div className="rounded-xl border border-[#1E4D3B]/25 bg-[#F4F8F6] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor={`${formId}-rawmemo`} className="text-xs font-bold text-[#1E4D3B]">
-                    간단 협의 메모 (키워드·메모만 적고 AI로 공문 문체 변환)
+                    간단 협의 메모 또는 음성 녹음 → 공문 활동록 자동 정리
                   </label>
-                  <button
-                    type="button"
-                    disabled={polishingId === selectedLog.id}
-                    onClick={() => handlePolishWithGemini(selectedLog)}
-                    className="no-print inline-flex items-center gap-1.5 rounded-lg bg-[#1E4D3B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#163B2D] disabled:opacity-60 cursor-pointer"
-                  >
-                    {polishingId === selectedLog.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    <span>행정 문체 활동록 자동 정리</span>
-                  </button>
+                  <div className="no-print flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={transcribingId === selectedLog.id}
+                      onClick={() => handleToggleRecording(selectedLog)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                        isRecording
+                          ? 'bg-red-700 text-white animate-pulse'
+                          : 'border border-[#1E4D3B]/30 bg-white text-[#1E4D3B] hover:bg-[#EAF1EE]'
+                      }`}
+                    >
+                      {isRecording ? (
+                        <>
+                          <Square className="h-3 w-3" aria-hidden="true" />
+                          <span>녹음 중지 &amp; 변환</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>음성 녹음</span>
+                        </>
+                      )}
+                    </button>
+
+                    <label className="inline-flex items-center gap-1 rounded-lg border border-[#1E4D3B]/30 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1E4D3B] hover:bg-[#EAF1EE] cursor-pointer">
+                      {transcribingId === selectedLog.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <FileAudio className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>녹음 파일 업로드</span>
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        disabled={transcribingId === selectedLog.id}
+                        onChange={(e) => handleAudioFileUpload(selectedLog, e)}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={polishingId === selectedLog.id || transcribingId === selectedLog.id}
+                      onClick={() => handlePolishWithGemini(selectedLog)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E4D3B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#163B2D] disabled:opacity-60 cursor-pointer"
+                    >
+                      {polishingId === selectedLog.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>메모 행정 문체 정리</span>
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   id={`${formId}-rawmemo`}
@@ -691,6 +846,9 @@ export function ActivityLogsTab({
           )}
         </div>
       </div>
+
+      {/* Member Cumulative Training Hours & 80% Attendance Ledger */}
+      <MemberHoursCard audit={audit} />
     </div>
   );
 }

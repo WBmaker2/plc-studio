@@ -1,22 +1,25 @@
 import JSZip from 'jszip';
 import type { BudgetAuditReport, PlcWorkspaceData } from '../../types/plc';
 import { buildSettlementCsv } from '../budget/settlementCsvExporter';
+import type { HwpxBinaryImage } from './hwpxImageHelper';
 import { buildBudgetSectionXml } from './templates/budgetSectionXml';
 import { buildContainerXml, buildManifestXml, buildVersionXml } from './templates/containerXml';
 import { buildContentHpf } from './templates/contentHpf';
 import { buildHeaderXml } from './templates/headerXml';
 import { buildLogSectionXml } from './templates/logSectionXml';
 import { buildPlanSectionXml } from './templates/planSectionXml';
+import { buildReceiptAttachmentSectionXml } from './templates/receiptAttachmentSectionXml';
 import { buildReportSectionXml } from './templates/reportSectionXml';
 import { sanitizeFilename } from './xmlEscape';
 
-export type PlcDocumentType = 'plan' | 'logs' | 'budget' | 'report';
+export type PlcDocumentType = 'plan' | 'logs' | 'budget' | 'report' | 'evidence';
 
 export interface BuiltHwpxFile {
   docType: PlcDocumentType;
   filename: string;
   title: string;
   sectionXml: string;
+  embeddedImageCount: number;
   bytes: Uint8Array;
 }
 
@@ -25,8 +28,13 @@ const HWPX_MIMETYPE = 'application/hwp+zip';
 /**
  * OWPML (KS X 6101) 표준 규격 .hwpx 바이너리 생성기
  * - `mimetype` 파일은 반드시 ZIP 최우선 엔트리 + 무압축(STORE)으로 배치
+ * - 활동 사진 및 마스킹 영수증 이미지는 BinData/ 및 content.hpf manifest에 정식 등록
  */
-async function packHwpxZip(title: string, sectionXml: string): Promise<Uint8Array> {
+async function packHwpxZip(
+  title: string,
+  sectionXml: string,
+  binImages: HwpxBinaryImage[] = [],
+): Promise<Uint8Array> {
   const zip = new JSZip();
 
   // MANDATORY: mimetype MUST be first and uncompressed (STORE)
@@ -34,9 +42,13 @@ async function packHwpxZip(title: string, sectionXml: string): Promise<Uint8Arra
   zip.file('version.xml', buildVersionXml(), { compression: 'DEFLATE' });
   zip.file('META-INF/container.xml', buildContainerXml(), { compression: 'DEFLATE' });
   zip.file('META-INF/manifest.xml', buildManifestXml(), { compression: 'DEFLATE' });
-  zip.file('Contents/content.hpf', buildContentHpf(title), { compression: 'DEFLATE' });
+  zip.file('Contents/content.hpf', buildContentHpf(title, binImages), { compression: 'DEFLATE' });
   zip.file('Contents/header.xml', buildHeaderXml(), { compression: 'DEFLATE' });
   zip.file('Contents/section0.xml', sectionXml, { compression: 'DEFLATE' });
+
+  for (const img of binImages) {
+    zip.file(img.href, img.bytes, { compression: 'STORE' });
+  }
 
   return zip.generateAsync({
     type: 'uint8array',
@@ -63,18 +75,20 @@ export async function buildSingleHwpx(
         filename: `1_전학공_운영계획서_${baseName}.hwpx`,
         title,
         sectionXml,
+        embeddedImageCount: 0,
         bytes,
       };
     }
     case 'logs': {
       const title = `${year}학년도 전문적 학습공동체 월별 활동록`;
-      const sectionXml = buildLogSectionXml(workspace);
-      const bytes = await packHwpxZip(title, sectionXml);
+      const { sectionXml, binImages } = buildLogSectionXml(workspace);
+      const bytes = await packHwpxZip(title, sectionXml, binImages);
       return {
         docType,
         filename: `2_월별_활동록_모음_${baseName}.hwpx`,
         title,
         sectionXml,
+        embeddedImageCount: binImages.length,
         bytes,
       };
     }
@@ -87,6 +101,7 @@ export async function buildSingleHwpx(
         filename: `3_지원금_예산정산서_${baseName}.hwpx`,
         title,
         sectionXml,
+        embeddedImageCount: 0,
         bytes,
       };
     }
@@ -99,6 +114,20 @@ export async function buildSingleHwpx(
         filename: `4_연말_운영결과보고서_${baseName}.hwpx`,
         title,
         sectionXml,
+        embeddedImageCount: 0,
+        bytes,
+      };
+    }
+    case 'evidence': {
+      const title = `${year}학년도 전문적 학습공동체 지출 영수증 증빙철`;
+      const { sectionXml, binImages } = buildReceiptAttachmentSectionXml(workspace, audit);
+      const bytes = await packHwpxZip(title, sectionXml, binImages);
+      return {
+        docType,
+        filename: `5_영수증_증빙철_${baseName}.hwpx`,
+        title,
+        sectionXml,
+        embeddedImageCount: binImages.length,
         bytes,
       };
     }
@@ -109,7 +138,7 @@ export async function buildPlcPackageZip(
   workspace: PlcWorkspaceData,
   audit: BudgetAuditReport,
 ): Promise<{ filename: string; bytes: Uint8Array; files: BuiltHwpxFile[] }> {
-  const docTypes: PlcDocumentType[] = ['plan', 'logs', 'budget', 'report'];
+  const docTypes: PlcDocumentType[] = ['plan', 'logs', 'budget', 'report', 'evidence'];
   const files = await Promise.all(
     docTypes.map((docType) => buildSingleHwpx(docType, workspace, audit)),
   );
@@ -121,11 +150,11 @@ export async function buildPlcPackageZip(
 
   const baseName = sanitizeFilename(workspace.config.communityName || '전학공');
   const csvContent = buildSettlementCsv(workspace, audit);
-  zip.file(`5_에듀파인_예산정산서_${baseName}.csv`, csvContent, { compression: 'DEFLATE' });
+  zip.file(`6_에듀파인_예산정산서_${baseName}.csv`, csvContent, { compression: 'DEFLATE' });
 
   const bytes = await zip.generateAsync({ type: 'uint8array' });
   return {
-    filename: `PLCStudio_${workspace.config.academicYear}_${baseName}_4종패키지.zip`,
+    filename: `PLCStudio_${workspace.config.academicYear}_${baseName}_5종패키지.zip`,
     bytes,
     files,
   };

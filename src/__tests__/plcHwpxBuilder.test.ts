@@ -9,6 +9,10 @@ import {
 } from '../services/hwpx/plcHwpxBuilder';
 import { A4_CONTENT_WIDTH } from '../services/hwpx/templates/hwpxPrimitives';
 
+// 1x1 최소 유효 JPEG Data URL (BinData 임베딩 테스트용)
+const TINY_JPEG_DATA_URL =
+  'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+
 /**
  * ZIP Local File Header(PK\x03\x04)에서 첫 번째 엔트리의 파일명과 압축 방식(0=STORE)을 바이너리 레벨로 직접 검사
  */
@@ -45,15 +49,29 @@ function assertAllTableRowWidthsMatch(sectionXml: string): void {
   }
 }
 
-describe('plcHwpxBuilder', () => {
-  it('4종 .hwpx 문서 모두 mimetype 무압축(STORE) 최우선 배치, 표 열 너비(48190), XML 이스케이프를 만족한다', async () => {
+describe('plcHwpxBuilder (5종 .hwpx + BinData 이미지 임베딩 + 결재란)', () => {
+  it('5종 .hwpx 문서 모두 mimetype 무압축(STORE) 최우선 배치, 표 열 너비(48190), 결재란, XML 이스케이프를 만족한다', async () => {
     const sample = createSampleWorkspace();
-    // XML 특수문자 이스케이프 테스트용 문자열 주입
     sample.config.communityName = 'AI & 에듀테크 <수업> "연구회"';
     sample.receipts[0]!.merchantName = '교보 & 문고 <광화문>';
+    sample.receipts[0]!.maskedImageDataUrl = TINY_JPEG_DATA_URL;
+    sample.logs[0]!.photos = [
+      {
+        id: 'ph-1',
+        dataUrl: TINY_JPEG_DATA_URL,
+        caption: '1회차 발대식 협의 장면',
+        width: 800,
+        height: 600,
+      },
+    ];
 
-    const audit = auditPlcBudget(sample.config.budgetRules, sample.logs, sample.receipts);
-    const docTypes: PlcDocumentType[] = ['plan', 'logs', 'budget', 'report'];
+    const audit = auditPlcBudget(
+      sample.config.budgetRules,
+      sample.logs,
+      sample.receipts,
+      sample.config.members,
+    );
+    const docTypes: PlcDocumentType[] = ['plan', 'logs', 'budget', 'report', 'evidence'];
 
     for (const docType of docTypes) {
       const built = await buildSingleHwpx(docType, sample, audit);
@@ -72,39 +90,74 @@ describe('plcHwpxBuilder', () => {
       expect(zip.file('Contents/header.xml')).not.toBeNull();
       expect(zip.file('Contents/section0.xml')).not.toBeNull();
 
-      // 3) section0.xml 특수문자 이스케이프 및 표 너비 합산 검증
+      // 3) section0.xml 특수문자 이스케이프, 결재란, 표 너비 합산 검증
       const sectionXml = (await zip.file('Contents/section0.xml')?.async('string')) ?? '';
       expect(sectionXml).toContain('AI &amp; 에듀테크 &lt;수업&gt; &quot;연구회&quot;');
       expect(sectionXml).not.toContain('<수업>');
+      expect(sectionXml).toContain('교장');
       assertAllTableRowWidthsMatch(sectionXml);
     }
   });
 
-  it('계획서와 활동록 .hwpx에 로컬 회원 실명이 결합되며, 활동록 2회차부터 페이지 나누기(pageBreak="1")가 적용된다', async () => {
+  it('활동록과 영수증 증빙철 .hwpx에 실제 BinData 이미지와 <hp:pic> 및 content.hpf manifest가 임베딩된다', async () => {
     const sample = createSampleWorkspace();
-    const audit = auditPlcBudget(sample.config.budgetRules, sample.logs, sample.receipts);
+    sample.logs[0]!.photos = [
+      {
+        id: 'ph-1',
+        dataUrl: TINY_JPEG_DATA_URL,
+        caption: '수업 나눔 현장',
+        width: 800,
+        height: 600,
+      },
+    ];
+    sample.receipts[0]!.maskedImageDataUrl = TINY_JPEG_DATA_URL;
+    sample.receipts[1]!.maskedImageDataUrl = TINY_JPEG_DATA_URL;
 
-    const planHwpx = await buildSingleHwpx('plan', sample, audit);
-    expect(planHwpx.sectionXml).toContain('김민지');
-    expect(planHwpx.sectionXml).toContain('이준호');
+    const audit = auditPlcBudget(
+      sample.config.budgetRules,
+      sample.logs,
+      sample.receipts,
+      sample.config.members,
+    );
 
     const logsHwpx = await buildSingleHwpx('logs', sample, audit);
-    expect(logsHwpx.sectionXml).toContain('김민지');
+    expect(logsHwpx.embeddedImageCount).toBe(1);
+    const logsZip = await JSZip.loadAsync(logsHwpx.bytes);
+    expect(logsZip.file('BinData/img1.jpg')).not.toBeNull();
+    expect(await logsZip.file('Contents/content.hpf')?.async('string')).toContain('BinData/img1.jpg');
+    expect(logsHwpx.sectionXml).toContain('<hp:pic');
+    expect(logsHwpx.sectionXml).toContain('binaryItemIDRef="img1"');
     expect(logsHwpx.sectionXml).toContain('pageBreak="1"');
+
+    const evidenceHwpx = await buildSingleHwpx('evidence', sample, audit);
+    expect(evidenceHwpx.embeddedImageCount).toBe(2);
+    const evZip = await JSZip.loadAsync(evidenceHwpx.bytes);
+    expect(evZip.file('BinData/img1.jpg')).not.toBeNull();
+    expect(evZip.file('BinData/img2.jpg')).not.toBeNull();
+    expect(evidenceHwpx.sectionXml).toContain('binaryItemIDRef="img2"');
   });
 
-  it('4종 전체 일괄 ZIP 패키지에 4개 .hwpx와 1개 에듀파인 CSV가 모두 정상 포함된다', async () => {
+  it('결과보고서 .hwpx에 회원별 누적 이수시간표가 포함되고, 일괄 ZIP에 5개 .hwpx + 1개 CSV가 포함된다', async () => {
     const sample = createSampleWorkspace();
-    const audit = auditPlcBudget(sample.config.budgetRules, sample.logs, sample.receipts);
+    const audit = auditPlcBudget(
+      sample.config.budgetRules,
+      sample.logs,
+      sample.receipts,
+      sample.config.members,
+    );
+
+    const reportHwpx = await buildSingleHwpx('report', sample, audit);
+    expect(reportHwpx.sectionXml).toContain('회원별 누적 이수시간');
+    expect(reportHwpx.sectionXml).toContain('김민지');
+    expect(reportHwpx.sectionXml).toContain('이수 충족');
 
     const pkg = await buildPlcPackageZip(sample, audit);
     const outerZip = await JSZip.loadAsync(pkg.bytes);
     const fileNames = Object.keys(outerZip.files);
 
-    expect(fileNames.filter((n) => n.endsWith('.hwpx'))).toHaveLength(4);
+    expect(fileNames.filter((n) => n.endsWith('.hwpx'))).toHaveLength(5);
     expect(fileNames.filter((n) => n.endsWith('.csv'))).toHaveLength(1);
 
-    // 각 내부 .hwpx도 무결한 HWPX ZIP인지 검증
     for (const hwpxName of fileNames.filter((n) => n.endsWith('.hwpx'))) {
       const innerBytes = await outerZip.file(hwpxName)!.async('uint8array');
       const firstEntry = inspectFirstZipEntry(innerBytes);

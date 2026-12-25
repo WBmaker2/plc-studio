@@ -1,7 +1,10 @@
 import type { PlcWorkspaceData } from '../../../types/plc';
+import { registerHwpxImage, type HwpxBinaryImage } from '../hwpxImageHelper';
 import {
+  buildApprovalBoxXml,
   bulletParagraph,
   buildTableXml,
+  buildTwoColumnImageGridXml,
   headingParagraph,
   p,
   resetHwpxIdCounter,
@@ -9,14 +12,23 @@ import {
   wrapSectionXml,
 } from './hwpxPrimitives';
 
-export function buildLogSectionXml(workspace: PlcWorkspaceData): string {
+export function buildLogSectionXml(workspace: PlcWorkspaceData): {
+  sectionXml: string;
+  binImages: HwpxBinaryImage[];
+} {
   resetHwpxIdCounter();
+  const binImages: HwpxBinaryImage[] = [];
   const { config, logs } = workspace;
   const memberMap = new Map(config.members.map((m) => [m.id, m]));
   const sortedLogs = [...logs].sort((a, b) => a.sessionNumber - b.sessionNumber);
   const totalHours = sortedLogs.reduce((acc, l) => acc + l.durationHours, 0);
 
   const blocks: string[] = [];
+
+  if (config.includeApprovalBox) {
+    blocks.push(buildApprovalBoxXml(config.approvalRoles));
+  }
+
   blocks.push(
     titleParagraph(
       `${config.academicYear}학년도 전문적 학습공동체 월별 활동록`,
@@ -26,7 +38,7 @@ export function buildLogSectionXml(workspace: PlcWorkspaceData): string {
 
   if (sortedLogs.length === 0) {
     blocks.push(p('누적된 월별 활동록이 없습니다. 활동 기록을 추가한 뒤 다시 출력해 주세요.'));
-    return wrapSectionXml(blocks);
+    return { sectionXml: wrapSectionXml(blocks), binImages };
   }
 
   sortedLogs.forEach((log, idx) => {
@@ -96,19 +108,31 @@ export function buildLogSectionXml(workspace: PlcWorkspaceData): string {
       blocks.push(bulletParagraph('수업 적용 및 차기 협의회 공유 예정'));
     }
 
+    // 실제 활동 사진 BinData 임베딩 (2열 사진대지)
     if (log.photos.length > 0) {
-      const captions = log.photos
-        .map((ph, pIdx) => `사진${pIdx + 1}: ${ph.caption || '활동 증빙 사진'}`)
-        .join(' / ');
-      blocks.push(
-        p(`※ 로컬 보관 활동 증빙 사진 ${log.photos.length}매 (${captions})`, {
-          paraPrId: 0,
-          charPrId: 4,
-        }),
-      );
+      const embeddedItems: Array<{ image: HwpxBinaryImage; caption: string }> = [];
+      log.photos.forEach((ph, pIdx) => {
+        const reg = registerHwpxImage(binImages, ph.dataUrl, {
+          widthPx: ph.width,
+          heightPx: ph.height,
+          maxWidthHwp: 21000,
+          maxHeightHwp: 15500,
+        });
+        if (reg) {
+          embeddedItems.push({
+            image: reg,
+            caption: `[사진 ${pIdx + 1}] ${ph.caption || '활동 증빙 사진'}`,
+          });
+        }
+      });
+
+      if (embeddedItems.length > 0) {
+        blocks.push(p('다. 활동 증빙 사진대지', { paraPrId: 0, charPrId: 6 }));
+        blocks.push(buildTwoColumnImageGridXml(embeddedItems, 18000));
+      }
     }
   });
 
   blocks.push(p('끝.', { paraPrId: 1, charPrId: 6 }));
-  return wrapSectionXml(blocks);
+  return { sectionXml: wrapSectionXml(blocks), binImages };
 }

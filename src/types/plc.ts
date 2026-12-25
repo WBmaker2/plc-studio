@@ -24,6 +24,14 @@ export const BUDGET_CATEGORY_COLORS: Record<BudgetCategory, string> = {
   OTHER: '#6B7280',
 };
 
+export type EducationOfficePresetId =
+  | 'GYEONGBUK_15'
+  | 'GYEONGBUK_30'
+  | 'GYEONGGI'
+  | 'SEOUL'
+  | 'INCHEON'
+  | 'CUSTOM';
+
 export type OcrConfidence = 'HIGH' | 'MEDIUM' | 'LOW_CHECK_NEEDED';
 
 export type WorkspaceTabId = 'plan' | 'logs' | 'budget' | 'report';
@@ -41,14 +49,22 @@ export interface LocalMember {
 }
 
 export interface BudgetRuleLimits {
+  /** 시도교육청 예산·연수 지침 프리셋 ID */
+  officePresetId?: EducationOfficePresetId;
   /** 총 지원금 (원) */
   totalGrant: number;
   /** 목별 배정액 (원) */
   categoryAllocations: Record<BudgetCategory, number>;
   /** 1인 1회 협의비/다과비 상한액 (원, 예: 5,000원) */
   maxRefreshmentPerPerson: number;
-  /** 총 지원금 대비 협의비 최대 허용 비율 (%, 예: 40%) */
+  /** 총 지원금 대비 협의비 최대 허용 비율 (%, 예: 35% 또는 40%) */
   maxRefreshmentRatioPercent: number;
+  /** 직무연수 연계 목표 편성 시수 (예: 경상북도교육청 15시간 또는 30시간) */
+  targetTrainingHours?: number;
+  /** 직무연수 이수 인정 최소 출석률 (%, 예: 경상북도교육청 80% 이상) */
+  minAttendanceRatePercent?: number;
+  /** 단일 영수증 일회성 몰아쓰기 주의 기준 (총 지원금 대비 %, 기본 50%) */
+  maxSingleReceiptRatioPercent?: number;
 }
 
 export interface MonthlyPlanItem {
@@ -76,6 +92,10 @@ export interface PlcConfig {
   operatingPeriod: string;
   meetingSchedule: string;
   leaderMemo: string;
+  /** .hwpx 공문서 우측 상단 결재란 포함 여부 */
+  includeApprovalBox?: boolean;
+  /** 결재란 직위 목록 (기본: 담당, 부장, 교감, 교장) */
+  approvalRoles?: string[];
   members: LocalMember[];
   budgetRules: BudgetRuleLimits;
   annualPlan: AnnualPlanDraft;
@@ -163,12 +183,23 @@ export interface PlcFinalReport {
 }
 
 export interface PlcWorkspaceData {
+  id?: string;
   version: string;
   updatedAt: string;
   config: PlcConfig;
   logs: ActivitySessionLog[];
   receipts: ParsedReceipt[];
   finalReport: PlcFinalReport | null;
+}
+
+export interface WorkspaceSummaryMeta {
+  id: string;
+  academicYear: number;
+  schoolName: string;
+  communityName: string;
+  updatedAt: string;
+  sessionCount: number;
+  receiptCount: number;
 }
 
 export type BudgetViolationCode =
@@ -178,7 +209,8 @@ export type BudgetViolationCode =
   | 'CATEGORY_BUDGET_EXCEEDED'
   | 'RECEIPT_ITEM_SUM_MISMATCH'
   | 'MISSING_ATTENDEE_COUNT'
-  | 'OCR_LOW_CONFIDENCE';
+  | 'OCR_LOW_CONFIDENCE'
+  | 'SINGLE_RECEIPT_CONCENTRATION';
 
 export type ViolationSeverity = 'error' | 'warning';
 
@@ -213,6 +245,23 @@ export interface ReceiptAuditResult {
   violations: BudgetViolation[];
 }
 
+export interface MemberHoursSummary {
+  memberId: string;
+  name: string;
+  role: LocalMember['role'];
+  subjectOrGrade: string;
+  attendedSessions: number;
+  totalSessions: number;
+  attendanceRatePercent: number;
+  accumulatedHours: number;
+  targetHours: number;
+  minAttendanceRatePercent: number;
+  requiredHoursForCredit: number;
+  meetsHoursTarget: boolean;
+  meetsAttendanceTarget: boolean;
+  isQualified: boolean;
+}
+
 export interface BudgetAuditReport {
   totalGrant: number;
   totalAllocated: number;
@@ -223,10 +272,14 @@ export interface BudgetAuditReport {
   refreshmentRatioPercent: number;
   maxRefreshmentRatioPercent: number;
   maxRefreshmentPerPerson: number;
+  targetTrainingHours: number;
+  minAttendanceRatePercent: number;
   isRefreshmentRatioExceeded: boolean;
   isTotalBudgetExceeded: boolean;
   categorySummaries: CategoryBudgetSummary[];
   receiptAudits: Record<string, ReceiptAuditResult>;
+  memberHours: MemberHoursSummary[];
+  qualifiedMemberCount: number;
   violations: BudgetViolation[];
   errorCount: number;
   warningCount: number;

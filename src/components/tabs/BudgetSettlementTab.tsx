@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCopy,
   FileDown,
+  FileImage,
   FileSpreadsheet,
   Loader2,
   Plus,
@@ -13,6 +15,10 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import {
+  buildEdufineAnnualSettlementDraft,
+  buildEdufineReceiptDraft,
+} from '../../services/budget/edufineDraftBuilder';
 import { formatKRW } from '../../services/budget/plcBudgetEngine';
 import { zoomRereadReceiptWithCodeExecution } from '../../services/gemini/plcPipeline';
 import {
@@ -23,10 +29,13 @@ import {
   type BudgetAuditReport,
   type BudgetCategory,
   type ParsedReceipt,
+  type PlcConfig,
   type ReceiptItem,
 } from '../../types/plc';
+import { BudgetDonutChart } from '../budget/BudgetDonutChart';
 
 interface BudgetSettlementTabProps {
+  config: PlcConfig;
   logs: ActivitySessionLog[];
   receipts: ParsedReceipt[];
   audit: BudgetAuditReport;
@@ -36,6 +45,7 @@ interface BudgetSettlementTabProps {
   onDeleteReceipt: (id: string) => void;
   onOpenMaskingModal: () => void;
   onDownloadBudgetHwpx: () => void;
+  onDownloadEvidenceHwpx: () => void;
   onDownloadCsv: () => void;
   onOpenApiKeyModal: () => void;
 }
@@ -43,6 +53,7 @@ interface BudgetSettlementTabProps {
 type FilterOption = 'ALL' | BudgetCategory | 'ALERTS';
 
 export function BudgetSettlementTab({
+  config,
   logs,
   receipts,
   audit,
@@ -52,6 +63,7 @@ export function BudgetSettlementTab({
   onDeleteReceipt,
   onOpenMaskingModal,
   onDownloadBudgetHwpx,
+  onDownloadEvidenceHwpx,
   onDownloadCsv,
   onOpenApiKeyModal,
 }: BudgetSettlementTabProps) {
@@ -62,6 +74,16 @@ export function BudgetSettlementTab({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatusMsg(`${label}을(를) 클립보드에 복사했습니다. K-에듀파인 기안기에 바로 붙여넣으세요.`);
+      setErrorMsg(null);
+    } catch {
+      setErrorMsg('클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.');
+    }
+  };
+
   const filteredReceipts = useMemo(() => {
     const sorted = [...receipts].sort((a, b) => a.receiptDate.localeCompare(b.receiptDate));
     if (filter === 'ALL') return sorted;
@@ -70,31 +92,6 @@ export function BudgetSettlementTab({
     }
     return sorted.filter((r) => r.budgetCategory === filter);
   }, [receipts, filter, audit.receiptAudits]);
-
-  // SVG Donut Chart segments
-  const donutSegments = useMemo(() => {
-    const radius = 56;
-    const circumference = 2 * Math.PI * radius;
-    const total = audit.totalSpent;
-    if (total <= 0) return [];
-
-    let offset = 0;
-    return audit.categorySummaries
-      .filter((c) => c.spent > 0)
-      .map((c) => {
-        const fraction = c.spent / total;
-        const length = fraction * circumference;
-        const segment = {
-          category: c.category,
-          label: c.label,
-          color: BUDGET_CATEGORY_COLORS[c.category],
-          dashArray: `${length} ${circumference - length}`,
-          dashOffset: -offset,
-        };
-        offset += length;
-        return segment;
-      });
-  }, [audit.categorySummaries, audit.totalSpent]);
 
   const handleAddManualReceipt = () => {
     const latestSession = logs[logs.length - 1];
@@ -253,102 +250,9 @@ export function BudgetSettlementTab({
         </section>
       )}
 
-      {/* Analytics Row: SVG Donut Chart + Category Progress Bars */}
+      {/* Analytics Row: Extracted SVG Donut Chart + Category Progress Bars */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Donut Chart Card */}
-        <section className="lg:col-span-5 rounded-2xl border border-[#E2DFD5] bg-white p-5 shadow-2xs flex flex-col justify-between gap-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#1C1B18]">목별 예산 집행 구성</h2>
-            <span className="text-xs text-[#5C5A52] tabular-nums">
-              지원금 {formatKRW(audit.totalGrant)}
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center gap-5">
-            <div className="relative h-36 w-36 shrink-0">
-              <svg
-                viewBox="0 0 144 144"
-                className="h-full w-full -rotate-90"
-                role="img"
-                aria-label={`예산 집행률 ${audit.executionRatePercent.toFixed(1)}% 목별 도넛 차트`}
-              >
-                <circle
-                  cx="72"
-                  cy="72"
-                  r="56"
-                  fill="none"
-                  stroke="#EEECE4"
-                  strokeWidth="16"
-                />
-                {donutSegments.map((seg) => (
-                  <circle
-                    key={seg.category}
-                    cx="72"
-                    cy="72"
-                    r="56"
-                    fill="none"
-                    stroke={seg.color}
-                    strokeWidth="16"
-                    strokeDasharray={seg.dashArray}
-                    strokeDashoffset={seg.dashOffset}
-                  />
-                ))}
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-[11px] font-medium text-[#5C5A52]">집행률</span>
-                <span className="text-lg font-extrabold text-[#1C1B18] tabular-nums">
-                  {audit.executionRatePercent.toFixed(1)}%
-                </span>
-              </div>
-            </div>
-
-            <div className="flex-1 w-full space-y-2 text-xs">
-              {audit.categorySummaries.map((cat) => (
-                <div key={cat.category} className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 text-[#1C1B18]">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: BUDGET_CATEGORY_COLORS[cat.category] }}
-                    />
-                    <span>{cat.label}</span>
-                  </span>
-                  <span className="font-semibold text-[#1C1B18] tabular-nums">
-                    {formatKRW(cat.spent)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Refreshment Ratio Bar */}
-          <div className="rounded-xl bg-[#FAF9F5] border border-[#EEECE4] p-3 space-y-1.5">
-            <div className="flex items-center justify-between text-xs tabular-nums">
-              <span className="font-semibold text-[#1C1B18]">
-                협의비(다과비) 총액 비중 (상한 {audit.maxRefreshmentRatioPercent}%)
-              </span>
-              <span
-                className={`font-bold ${
-                  audit.isRefreshmentRatioExceeded ? 'text-red-700' : 'text-[#1E4D3B]'
-                }`}
-              >
-                {audit.refreshmentRatioPercent.toFixed(1)}% ({formatKRW(audit.refreshmentSpent)})
-              </span>
-            </div>
-            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[#E6E3D8]">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  audit.isRefreshmentRatioExceeded ? 'bg-red-600' : 'bg-amber-600'
-                }`}
-                style={{ width: `${Math.min(100, audit.refreshmentRatioPercent)}%` }}
-              />
-              <div
-                title={`허용 상한 ${audit.maxRefreshmentRatioPercent}%`}
-                style={{ left: `${Math.min(100, audit.maxRefreshmentRatioPercent)}%` }}
-                className="absolute top-0 bottom-0 w-0.5 bg-[#1C1B18]"
-              />
-            </div>
-          </div>
-        </section>
+        <BudgetDonutChart audit={audit} />
 
         {/* Category Execution Gauges */}
         <section className="lg:col-span-7 rounded-2xl border border-[#E2DFD5] bg-white p-5 shadow-2xs space-y-3.5">
@@ -423,6 +327,19 @@ export function BudgetSettlementTab({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() =>
+              handleCopyText(
+                buildEdufineAnnualSettlementDraft(config, audit),
+                '연말 정산 보고 기안문',
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
+          >
+            <ClipboardCopy className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
+            정산 기안문 복사
+          </button>
+          <button
+            type="button"
             onClick={onDownloadBudgetHwpx}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
           >
@@ -431,11 +348,19 @@ export function BudgetSettlementTab({
           </button>
           <button
             type="button"
+            onClick={onDownloadEvidenceHwpx}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
+          >
+            <FileImage className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
+            5_영수증_증빙철.hwpx
+          </button>
+          <button
+            type="button"
             onClick={onDownloadCsv}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-            에듀파인 정산 CSV
+            에듀파인 CSV
           </button>
         </div>
       </div>
@@ -503,7 +428,7 @@ export function BudgetSettlementTab({
           tabIndex={0}
           role="region"
           aria-labelledby={tableTitleId}
-          className="table-wrapper max-h-[620px]"
+          className="table-wrapper responsive-stack max-h-[620px]"
         >
           <table className="text-xs">
             <thead className="bg-[#EAF1EE] text-[#1C1B18]">
@@ -534,7 +459,7 @@ export function BudgetSettlementTab({
                   return (
                     <Fragment key={receipt.id}>
                       <tr
-                        className={`align-middle transition ${
+                        className={`ledger-main-row align-middle transition ${
                           hasError
                             ? 'bg-red-50/70'
                             : hasWarn
@@ -542,7 +467,7 @@ export function BudgetSettlementTab({
                               : 'bg-white hover:bg-[#FAF9F5]'
                         }`}
                       >
-                        <td className="px-2.5 py-2">
+                        <td data-label="집행일자" className="px-2.5 py-2">
                           <input
                             type="date"
                             aria-label="집행일자"
@@ -692,8 +617,22 @@ export function BudgetSettlementTab({
                           )}
                         </td>
 
-                        <td className="no-print px-2 py-2 text-center">
+                        <td data-label="관리" className="no-print px-2 py-2 text-center">
                           <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopyText(
+                                  buildEdufineReceiptDraft(config, receipt, rAudit),
+                                  `[${receipt.merchantName}] K-에듀파인 품의문`,
+                                )
+                              }
+                              title="K-에듀파인 품의서 기안문 복사"
+                              aria-label={`${receipt.merchantName} 에듀파인 품의문 복사`}
+                              className="rounded p-1.5 text-[#5C5A52] hover:bg-[#EAF1EE] hover:text-[#1E4D3B] cursor-pointer"
+                            >
+                              <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => setExpandedId(isExpanded ? null : receipt.id)}

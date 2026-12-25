@@ -4,17 +4,27 @@ import {
   Loader2,
   Plus,
   Printer,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
+import {
+  applyPresetToBudgetRules,
+  EDUCATION_OFFICE_PRESETS,
+  getPresetById,
+} from '../../data/budgetPresets';
 import { formatKRW } from '../../services/budget/plcBudgetEngine';
-import { generateAnnualPlanDraft } from '../../services/gemini/plcPipeline';
+import {
+  generateAnnualPlanDraft,
+  regenerateMonthlyPlansOnly,
+} from '../../services/gemini/plcPipeline';
 import {
   BUDGET_CATEGORIES,
   BUDGET_CATEGORY_LABELS,
   type BudgetCategory,
+  type EducationOfficePresetId,
   type LocalMember,
   type MonthlyPlanItem,
   type PlcConfig,
@@ -36,9 +46,11 @@ export function AnnualPlanTab({
   onOpenApiKeyModal,
 }: AnnualPlanTabProps) {
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isRegeneratingMonthly, setIsRegeneratingMonthly] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const baseId = useId();
+  const activePreset = getPresetById(config.budgetRules.officePresetId);
 
   const totalAllocated = BUDGET_CATEGORIES.reduce(
     (sum, cat) => sum + (config.budgetRules.categoryAllocations[cat] ?? 0),
@@ -76,6 +88,42 @@ export function AnnualPlanTab({
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleRegenerateMonthlyOnly = async () => {
+    if (!apiKey.trim()) {
+      setErrorMsg('월별 계획표 부분 재생성에는 Gemini API 키가 필요합니다.');
+      return;
+    }
+    setIsRegeneratingMonthly(true);
+    setErrorMsg(null);
+    setStatusMsg('월별 추진 계획표만 목표 시수에 맞춰 재생성 중...');
+    try {
+      const monthlyPlans = await regenerateMonthlyPlansOnly(apiKey, config, (msg) =>
+        setStatusMsg(msg),
+      );
+      onUpdateConfig((prev) => ({
+        ...prev,
+        annualPlan: {
+          ...prev.annualPlan,
+          monthlyPlans,
+          generatedAt: new Date().toISOString(),
+        },
+      }));
+      setStatusMsg('월별 추진 계획표가 새롭게 편성되었습니다.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '월별 계획 재생성에 실패했습니다.');
+      setStatusMsg(null);
+    } finally {
+      setIsRegeneratingMonthly(false);
+    }
+  };
+
+  const handleSelectPreset = (presetId: EducationOfficePresetId, recalcAllocations: boolean) => {
+    onUpdateConfig((prev) => ({
+      ...prev,
+      budgetRules: applyPresetToBudgetRules(presetId, prev.budgetRules, recalcAllocations),
+    }));
   };
 
   const handleAddMember = () => {
@@ -287,11 +335,46 @@ export function AnnualPlanTab({
           </div>
         </section>
 
-        {/* Card 2: Budget Rules & Category Allocations */}
+        {/* Card 2: Budget Rules, Education Office Presets & Training Hours */}
         <section className="rounded-2xl border border-[#E2DFD5] bg-white p-5 shadow-2xs space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#1C1B18]">2. 지원금 및 예산 집행 지침</h2>
-            <span className="text-[11px] font-semibold text-[#1E4D3B]">1원 단위 실시간 검산 기준</span>
+            <h2 className="text-sm font-bold text-[#1C1B18]">2. 시도교육청 지침 · 예산 · 연수 기준</h2>
+            <span className="text-[11px] font-semibold text-[#1E4D3B]">1원 단위 실시간 검산</span>
+          </div>
+
+          {/* Education Office Preset Selector */}
+          <div className="rounded-xl border border-[#1E4D3B]/20 bg-[#F4F8F6] p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor={`${baseId}-preset`} className="text-xs font-bold text-[#1E4D3B]">
+                시도교육청 지침 프리셋
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  handleSelectPreset(config.budgetRules.officePresetId ?? 'GYEONGBUK_15', true)
+                }
+                className="rounded-md bg-[#1E4D3B] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#163B2D] cursor-pointer"
+              >
+                권장 목별 비율 자동 배분
+              </button>
+            </div>
+            <select
+              id={`${baseId}-preset`}
+              value={config.budgetRules.officePresetId ?? 'GYEONGBUK_15'}
+              onChange={(e) =>
+                handleSelectPreset(e.target.value as EducationOfficePresetId, false)
+              }
+              className="w-full rounded-lg border border-[#D6D2C4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1B18]"
+            >
+              {EDUCATION_OFFICE_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] leading-relaxed text-[#5C5A52]">
+              {activePreset.description}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -333,6 +416,7 @@ export function AnnualPlanTab({
                     ...prev,
                     budgetRules: {
                       ...prev.budgetRules,
+                      officePresetId: 'CUSTOM',
                       maxRefreshmentPerPerson: Math.max(0, Math.trunc(Number(e.target.value) || 0)),
                     },
                   }))
@@ -356,6 +440,7 @@ export function AnnualPlanTab({
                     ...prev,
                     budgetRules: {
                       ...prev.budgetRules,
+                      officePresetId: 'CUSTOM',
                       maxRefreshmentRatioPercent: Math.min(
                         100,
                         Math.max(0, Number(e.target.value) || 0),
@@ -365,6 +450,69 @@ export function AnnualPlanTab({
                 }
                 className="w-full rounded-lg border border-[#D6D2C4] px-3 py-2 text-sm font-semibold text-amber-800 tabular-nums"
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 border-t border-[#EEECE4] pt-3">
+            <div>
+              <label htmlFor={`${baseId}-trhours`} className="block text-[11px] font-semibold text-[#5C5A52] mb-1">
+                직무연수 편성 시수 (시간)
+              </label>
+              <input
+                id={`${baseId}-trhours`}
+                type="number"
+                min={1}
+                max={120}
+                value={config.budgetRules.targetTrainingHours ?? 15}
+                onChange={(e) =>
+                  onUpdateConfig((prev) => ({
+                    ...prev,
+                    budgetRules: {
+                      ...prev.budgetRules,
+                      targetTrainingHours: Math.max(1, Number(e.target.value) || 15),
+                    },
+                  }))
+                }
+                className="w-full rounded-lg border border-[#D6D2C4] px-2.5 py-1.5 text-xs font-bold text-[#1E4D3B] tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor={`${baseId}-minatt`} className="block text-[11px] font-semibold text-[#5C5A52] mb-1">
+                이수 최소 출석률 (%)
+              </label>
+              <input
+                id={`${baseId}-minatt`}
+                type="number"
+                min={1}
+                max={100}
+                value={config.budgetRules.minAttendanceRatePercent ?? 80}
+                onChange={(e) =>
+                  onUpdateConfig((prev) => ({
+                    ...prev,
+                    budgetRules: {
+                      ...prev.budgetRules,
+                      minAttendanceRatePercent: Math.min(100, Math.max(1, Number(e.target.value) || 80)),
+                    },
+                  }))
+                }
+                className="w-full rounded-lg border border-[#D6D2C4] px-2.5 py-1.5 text-xs font-bold text-[#1E4D3B] tabular-nums"
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1C1B18] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.includeApprovalBox ?? true}
+                  onChange={(e) =>
+                    onUpdateConfig((prev) => ({
+                      ...prev,
+                      includeApprovalBox: e.target.checked,
+                    }))
+                  }
+                  className="accent-[#1E4D3B]"
+                />
+                <span>.hwpx 결재란 포함</span>
+              </label>
             </div>
           </div>
 
@@ -608,18 +756,32 @@ export function AnnualPlanTab({
 
           {/* 3. 월별 추진 계획 표 */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 id={`${baseId}-monthly-heading`} className="text-sm font-bold text-[#1C1B18]">
                 3. 월별 추진 계획
               </h3>
-              <button
-                type="button"
-                onClick={handleAddMonthlyPlan}
-                className="no-print inline-flex items-center gap-1 rounded-lg border border-[#D6D2C4] bg-white px-2.5 py-1 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                월별 계획 행 추가
-              </button>
+              <div className="no-print flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isRegeneratingMonthly}
+                  onClick={handleRegenerateMonthlyOnly}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#1E4D3B]/30 bg-[#EAF1EE] px-2.5 py-1 text-xs font-semibold text-[#1E4D3B] hover:bg-[#DDE9E3] disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${isRegeneratingMonthly ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  월별 계획만 재생성
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddMonthlyPlan}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#D6D2C4] bg-white px-2.5 py-1 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  행 추가
+                </button>
+              </div>
             </div>
 
             <div

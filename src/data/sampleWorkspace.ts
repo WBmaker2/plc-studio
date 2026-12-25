@@ -1,11 +1,12 @@
 import type { PlcWorkspaceData } from '../types/plc';
 
-export function createBlankWorkspace(): PlcWorkspaceData {
+export function createBlankWorkspace(id?: string): PlcWorkspaceData {
   const now = new Date().toISOString();
   const currentYear = new Date().getFullYear();
 
   return {
-    version: '1.0.0',
+    id: id ?? `ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    version: '1.1.0',
     updatedAt: now,
     config: {
       schoolName: '',
@@ -16,21 +17,27 @@ export function createBlankWorkspace(): PlcWorkspaceData {
       operatingPeriod: `${currentYear}. 3. ~ ${currentYear}. 12.`,
       meetingSchedule: '매월 둘째·넷째 주 수요일 15:30 ~ 17:30',
       leaderMemo: '',
+      includeApprovalBox: true,
+      approvalRoles: ['담당', '부장', '교감', '교장'],
       members: [
         { id: 'mem-1', name: '', role: '대표교사', subjectOrGrade: '' },
         { id: 'mem-2', name: '', role: '총무', subjectOrGrade: '' },
       ],
       budgetRules: {
+        officePresetId: 'GYEONGBUK_15',
         totalGrant: 1_000_000,
         categoryAllocations: {
-          BOOK: 300_000,
-          REFRESHMENT: 300_000,
+          BOOK: 320_000,
+          REFRESHMENT: 260_000,
           MATERIAL: 250_000,
           LECTURER: 100_000,
-          OTHER: 50_000,
+          OTHER: 70_000,
         },
         maxRefreshmentPerPerson: 5_000,
-        maxRefreshmentRatioPercent: 40,
+        maxRefreshmentRatioPercent: 35,
+        targetTrainingHours: 15,
+        minAttendanceRatePercent: 80,
+        maxSingleReceiptRatioPercent: 50,
       },
       annualPlan: {
         purpose: '',
@@ -48,11 +55,12 @@ export function createBlankWorkspace(): PlcWorkspaceData {
 /**
  * 100만 원 지원금 · 6회차 활동 · 10건 영수증(집행률 84.2%, 잔액 158,000원, 규정 위반 0건) 샘플 워크스페이스
  */
-export function createSampleWorkspace(): PlcWorkspaceData {
+export function createSampleWorkspace(id = 'ws-sample-gb-2026'): PlcWorkspaceData {
   const now = '2026-11-18T09:30:00.000Z';
 
   return {
-    version: '1.0.0',
+    id,
+    version: '1.1.0',
     updatedAt: now,
     config: {
       schoolName: '한빛초등학교',
@@ -63,7 +71,9 @@ export function createSampleWorkspace(): PlcWorkspaceData {
       operatingPeriod: '2026. 3. ~ 2026. 12.',
       meetingSchedule: '매월 셋째 주 수요일 15:00 ~ 17:00 (연 8회 이상)',
       leaderMemo:
-        '수업 나눔과 과정중심평가 루브릭 공동 설계, 학생 맞춤형 피드백 도구 적용 사례 공유를 중심으로 운영합니다.',
+        '경상북도교육청 전문적 학습공동체 운영 계획에 따라 수업 나눔 사전·사후 협의 및 과정중심평가 루브릭 공동 설계, 학생 맞춤형 피드백 도구 적용 사례 공유를 중심으로 운영합니다.',
+      includeApprovalBox: true,
+      approvalRoles: ['담당', '부장', '교감', '교장'],
       members: [
         { id: 'mem-1', name: '김민지', role: '대표교사', subjectOrGrade: '5학년 담임', note: '연구 총괄' },
         { id: 'mem-2', name: '이준호', role: '총무', subjectOrGrade: '6학년 담임', note: '예산·정산 담당' },
@@ -73,6 +83,7 @@ export function createSampleWorkspace(): PlcWorkspaceData {
         { id: 'mem-6', name: '한지우', role: '회원', subjectOrGrade: '영어 전담', note: '기록·사진 아카이빙' },
       ],
       budgetRules: {
+        officePresetId: 'GYEONGBUK_15',
         totalGrant: 1_000_000,
         categoryAllocations: {
           BOOK: 320_000,
@@ -82,7 +93,10 @@ export function createSampleWorkspace(): PlcWorkspaceData {
           OTHER: 70_000,
         },
         maxRefreshmentPerPerson: 5_000,
-        maxRefreshmentRatioPercent: 40,
+        maxRefreshmentRatioPercent: 35,
+        targetTrainingHours: 15,
+        minAttendanceRatePercent: 80,
+        maxSingleReceiptRatioPercent: 50,
       },
       annualPlan: {
         purpose:

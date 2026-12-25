@@ -1,6 +1,7 @@
 import type { BudgetAuditReport, PlcWorkspaceData } from '../../../types/plc';
 import { formatKRW } from '../../budget/plcBudgetEngine';
 import {
+  buildApprovalBoxXml,
   bulletParagraph,
   buildTableXml,
   headingParagraph,
@@ -18,6 +19,10 @@ export function buildReportSectionXml(
   resetHwpxIdCounter();
   const { config, logs, finalReport } = workspace;
   const blocks: string[] = [];
+
+  if (config.includeApprovalBox) {
+    blocks.push(buildApprovalBoxXml(config.approvalRoles));
+  }
 
   blocks.push(
     titleParagraph(
@@ -133,8 +138,49 @@ export function buildReportSectionXml(
     );
   }
 
-  // 6. 운영 성찰 및 차년도 발전 방안
-  blocks.push(headingParagraph('6. 운영 성찰 및 차년도 발전 방안'));
+  // 6. 회원별 누적 이수시간 및 직무연수 이수 현황표 (로컬 실명 결합)
+  if (audit.memberHours.length > 0) {
+    blocks.push(
+      headingParagraph(
+        `6. 회원별 누적 이수시간 및 직무연수 이수 현황 (기준: ${audit.targetTrainingHours}시간 편성 · ${audit.minAttendanceRatePercent}% 이상 출석)`,
+      ),
+    );
+    const memberRows: TableRowSpec[] = [
+      {
+        isHeader: true,
+        cells: [
+          { text: '직책', align: 'center' },
+          { text: '성명', align: 'center' },
+          { text: '담당 학년·교과', align: 'center' },
+          { text: '출석(회/률)', align: 'center' },
+          { text: '누적 이수시간', align: 'center' },
+          { text: '이수 판정', align: 'center' },
+        ],
+      },
+      ...audit.memberHours.map((m): TableRowSpec => ({
+        cells: [
+          { text: m.role, align: 'center' },
+          { text: m.name, align: 'center', bold: m.role === '대표교사' },
+          { text: m.subjectOrGrade, align: 'center' },
+          {
+            text: `${m.attendedSessions}/${m.totalSessions}회 (${m.attendanceRatePercent.toFixed(1)}%)`,
+            align: 'center',
+          },
+          { text: `${m.accumulatedHours}시간`, align: 'right', bold: true },
+          {
+            text: m.isQualified ? '이수 충족' : `미달(기준 ${m.requiredHoursForCredit}h)`,
+            align: 'center',
+            bold: true,
+            alert: !m.isQualified,
+          },
+        ],
+      })),
+    ];
+    blocks.push(buildTableXml([14, 15, 22, 19, 14, 16], memberRows));
+  }
+
+  // 7. 운영 성찰 및 차년도 발전 방안
+  blocks.push(headingParagraph(audit.memberHours.length > 0 ? '7. 운영 성찰 및 차년도 발전 방안' : '6. 운영 성찰 및 차년도 발전 방안'));
   blocks.push(p('가. 성찰 및 보완 과제', { paraPrId: 0, charPrId: 6 }));
   const reflections =
     finalReport && finalReport.reflectionsAndChallenges.length > 0

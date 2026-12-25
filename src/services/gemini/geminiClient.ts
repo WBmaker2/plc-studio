@@ -5,9 +5,19 @@ export const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 
+export type SupportedAudioMimeType =
+  | 'audio/mp3'
+  | 'audio/mpeg'
+  | 'audio/wav'
+  | 'audio/webm'
+  | 'audio/ogg'
+  | 'audio/mp4'
+  | 'audio/aac';
+
 export type InteractionInputItem =
   | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mime_type: 'image/jpeg' | 'image/png' | 'image/webp' };
+  | { type: 'image'; data: string; mime_type: 'image/jpeg' | 'image/png' | 'image/webp' }
+  | { type: 'audio'; data: string; mime_type: SupportedAudioMimeType };
 
 export interface StructuredInteractionOptions {
   apiKey: string;
@@ -16,8 +26,10 @@ export interface StructuredInteractionOptions {
   jsonSchema: Record<string, unknown>;
   thinkingLevel: ThinkingLevel;
   useCodeExecution?: boolean;
+  stream?: boolean;
   model?: string;
   onStatus?: (message: string) => void;
+  onStreamProgress?: (charCount: number) => void;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -45,7 +57,6 @@ export function extractJsonFromText(raw: string): unknown {
   try {
     return JSON.parse(trimmed);
   } catch {
-    // Strip markdown code fences if model wrapped JSON (especially when code_execution is active)
     const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
     if (fenced?.[1]) {
       return JSON.parse(fenced[1].trim());
@@ -63,6 +74,7 @@ export function extractJsonFromText(raw: string): unknown {
  * @google/genai 최신 Interactions API 래퍼
  * - 구형 generateContent 및 temperature/top_p/top_k 파라미터 미사용
  * - generation_config.thinking_level만 단계별로 제어
+ * - stream: true 실시간 진행 상태 콜백 지원
  * - 429/503 발생 시 지수 백오프 재시도 + 폴백 모델 순차 전환
  */
 export async function runStructuredInteraction<T>(
@@ -70,7 +82,9 @@ export async function runStructuredInteraction<T>(
 ): Promise<{ data: T; rawText: string; modelUsed: string }> {
   const apiKey = options.apiKey.trim();
   if (!apiKey) {
-    throw new Error('Google AI Studio API 키가 설정되지 않았습니다. 상단 [API 키 설정]에서 키를 입력해 주세요.');
+    throw new Error(
+      'Google AI Studio API 키가 설정되지 않았습니다. 상단 [API 키]에서 무료 키를 입력해 주세요.',
+    );
   }
 
   const ai = new GoogleGenAI({ apiKey });
@@ -84,9 +98,7 @@ export async function runStructuredInteraction<T>(
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         if (attempt > 1 || model !== primaryModel) {
-          options.onStatus?.(
-            `Gemini API 응답 재시도 중 (${model}, ${attempt}/3회차)...`,
-          );
+          options.onStatus?.(`Gemini API 응답 재시도 중 (${model}, ${attempt}/3회차)...`);
         }
 
         const params: Record<string, unknown> = {
@@ -111,9 +123,35 @@ export async function runStructuredInteraction<T>(
           params.tools = [{ type: 'code_execution' }];
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const interaction = await ai.interactions.create(params as any);
-        const rawText = interaction.output_text ?? '';
+        let rawText = '';
+
+        if (options.stream && !options.useCodeExecution) {
+          params.stream = true;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const stream = (await ai.interactions.create(params as any)) as unknown as AsyncIterable<{
+            event_type?: string;
+            delta?: { type?: string; text?: string };
+            interaction?: { output_text?: string };
+          }>;
+
+          for await (const event of stream) {
+            if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
+              rawText += event.delta.text;
+              options.onStreamProgress?.(rawText.length);
+            } else if (
+              event.event_type === 'interaction.completed' &&
+              !rawText &&
+              event.interaction?.output_text
+            ) {
+              rawText = event.interaction.output_text;
+            }
+          }
+        } else {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const interaction = await ai.interactions.create(params as any);
+          rawText = interaction.output_text ?? '';
+        }
+
         const parsed = extractJsonFromText(rawText) as T;
         return { data: parsed, rawText, modelUsed: model };
       } catch (err) {

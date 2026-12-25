@@ -1,6 +1,7 @@
 import { BUDGET_CATEGORIES, BUDGET_CATEGORY_LABELS, type PlcWorkspaceData } from '../../../types/plc';
 import { formatKRW } from '../../budget/plcBudgetEngine';
 import {
+  buildApprovalBoxXml,
   bulletParagraph,
   buildTableXml,
   headingParagraph,
@@ -16,6 +17,10 @@ export function buildPlanSectionXml(workspace: PlcWorkspaceData): string {
   const { config } = workspace;
   const { annualPlan, budgetRules, members } = config;
   const blocks: string[] = [];
+
+  if (config.includeApprovalBox) {
+    blocks.push(buildApprovalBoxXml(config.approvalRoles));
+  }
 
   blocks.push(
     titleParagraph(

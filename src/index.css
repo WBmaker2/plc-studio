@@ -99,6 +99,49 @@
   z-index: 2;
 }
 
+/* Mobile stacked card view for narrow settlement tables (Modern Web Guidance) */
+@container (width < 640px) {
+  .table-wrapper.responsive-stack table,
+  .table-wrapper.responsive-stack thead,
+  .table-wrapper.responsive-stack tbody,
+  .table-wrapper.responsive-stack tr,
+  .table-wrapper.responsive-stack th,
+  .table-wrapper.responsive-stack td {
+    display: block;
+    width: 100% !important;
+  }
+
+  .table-wrapper.responsive-stack thead {
+    display: none;
+  }
+
+  .table-wrapper.responsive-stack tbody tr.ledger-main-row {
+    margin: 0.75rem;
+    width: calc(100% - 1.5rem) !important;
+    border: 1px solid var(--border-hairline);
+    border-radius: 0.85rem;
+    padding: 0.5rem;
+    background: #ffffff;
+  }
+
+  .table-wrapper.responsive-stack tbody tr.ledger-main-row td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.35rem 0.5rem;
+    text-align: right;
+  }
+
+  .table-wrapper.responsive-stack tbody tr.ledger-main-row td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    color: var(--ink-secondary);
+    text-align: left;
+    flex-shrink: 0;
+  }
+}
+
 /* Print styles for A4 official Korean administrative document preview */
 @media print {
   @page {

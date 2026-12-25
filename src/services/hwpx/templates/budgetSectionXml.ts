@@ -5,6 +5,7 @@ import {
 } from '../../../types/plc';
 import { formatKRW } from '../../budget/plcBudgetEngine';
 import {
+  buildApprovalBoxXml,
   bulletParagraph,
   buildTableXml,
   headingParagraph,
@@ -22,6 +23,10 @@ export function buildBudgetSectionXml(
   resetHwpxIdCounter();
   const { config, receipts } = workspace;
   const blocks: string[] = [];
+
+  if (config.includeApprovalBox) {
+    blocks.push(buildApprovalBoxXml(config.approvalRoles));
+  }
 
   blocks.push(
     titleParagraph(

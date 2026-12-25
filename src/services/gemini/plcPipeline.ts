@@ -1,3 +1,4 @@
+import { getPresetById } from '../../data/budgetPresets';
 import {
   annualPlanDraftSchema,
   annualPlanJsonSchema,
@@ -16,6 +17,7 @@ import {
   BUDGET_CATEGORY_LABELS,
   type ActivitySessionLog,
   type BudgetAuditReport,
+  type MonthlyPlanItem,
   type PlcConfig,
 } from '../../types/plc';
 import {
@@ -41,23 +43,31 @@ function buildAnonymizedMemberSummary(config: PlcConfig): string {
 }
 
 /**
- * Stage 1-A: 연초 운영계획서 초안 생성 (thinking_level: medium + JSON Schema)
+ * Stage 1-A: 연초 운영계획서 초안 생성 (thinking_level: medium + stream + JSON Schema)
  */
 export async function generateAnnualPlanDraft(
   apiKey: string,
   config: PlcConfig,
   onStatus?: (msg: string) => void,
 ): Promise<AnnualPlanDraftResponse> {
-  onStatus?.('Stage 1: 연초 운영계획서 공문 초안 생성 중 (gemini-3.5-flash-lite · medium)...');
+  const preset = getPresetById(config.budgetRules.officePresetId);
+  onStatus?.(`Stage 1: ${preset.shortLabel} 기준 연초 운영계획서 생성 중 (스트리밍)...`);
 
   const budgetSummary = Object.entries(config.budgetRules.categoryAllocations)
-    .map(([k, v]) => `${BUDGET_CATEGORY_LABELS[k as keyof typeof BUDGET_CATEGORY_LABELS]} ${v.toLocaleString('ko-KR')}원`)
+    .map(
+      ([k, v]) =>
+        `${BUDGET_CATEGORY_LABELS[k as keyof typeof BUDGET_CATEGORY_LABELS]} ${v.toLocaleString('ko-KR')}원`,
+    )
     .join(', ');
 
+  const targetHours = config.budgetRules.targetTrainingHours ?? 15;
+  const minAttendance = config.budgetRules.minAttendanceRatePercent ?? 80;
+
   const prompt = `당신은 대한민국 초·중·고등학교 전문적 학습공동체(전학공) 행정 문서 작성 전문가입니다.
-아래 기본 정보를 바탕으로 학교 내부결재·교육청 보고용 「전문적 학습공동체 운영계획서」 초안을 작성해 주세요.
+아래 기본 정보와 교육청 지침을 바탕으로 학교 내부결재·교육청 보고용 「전문적 학습공동체 운영계획서」 초안을 작성해 주세요.
 (주의: 교사 개인 실명은 작성하지 말고 공문 개조식 행정 문체 '~함.', '~임.'으로 작성하세요.)
 
+- 적용 교육청 지침: ${preset.name} (${preset.guidelineNote})
 - 학교명: ${config.schoolName || 'OO학교'}
 - 학년도: ${config.academicYear}학년도
 - 공동체명: ${config.communityName || '전문적 학습공동체'}
@@ -66,11 +76,12 @@ export async function generateAnnualPlanDraft(
 - 운영 기간: ${config.operatingPeriod}
 - 정기 협의 일정: ${config.meetingSchedule}
 - 회원 구성(비식별): ${buildAnonymizedMemberSummary(config)}
+- 직무연수 목표 시수 / 출석 이수 기준: 총 ${targetHours}시간 편성, ${minAttendance}% 이상 출석 시 이수
 - 총 지원금: ${config.budgetRules.totalGrant.toLocaleString('ko-KR')}원 (${budgetSummary})
-- 예산 규정: 1인 1회 협의비 상한 ${config.budgetRules.maxRefreshmentPerPerson.toLocaleString('ko-KR')}원, 총 지원금 대비 협의비 비중 ${config.budgetRules.maxRefreshmentRatioPercent}% 이하
+- 예산 규정: 1인 1회 협의비 상한 ${config.budgetRules.maxRefreshmentPerPerson.toLocaleString('ko-KR')}원, 총 지원금 대비 협의비 비중 ${config.budgetRules.maxRefreshmentRatioPercent}% 이하, 일회성 예산 몰아쓰기 지양
 - 대표교사 추가 메모: ${config.leaderMemo || '없음'}
 
-월별 추진 계획은 학사 일정(3월~12월 중 6~8개 핵심 월)에 맞춰 구체적인 연구 활동과 예상 시수, 예상 예산 목을 포함해 주세요.`;
+월별 추진 계획은 학사 일정(3월~12월)에 맞춰 총 예정 시수가 최소 ${targetHours}시간 이상이 되도록 구체적으로 편성해 주세요.`;
 
   const { data } = await runStructuredInteraction<AnnualPlanDraftResponse>({
     apiKey,
@@ -78,14 +89,53 @@ export async function generateAnnualPlanDraft(
     input: prompt,
     jsonSchema: annualPlanJsonSchema as unknown as Record<string, unknown>,
     thinkingLevel: 'medium',
+    stream: true,
     onStatus,
+    onStreamProgress: (chars) =>
+      onStatus?.(`Stage 1: 연초 운영계획서 실시간 작성 중 (${chars.toLocaleString('ko-KR')}자 수신)...`),
   });
 
   return annualPlanDraftSchema.parse(data);
 }
 
 /**
- * Stage 1-B: 짧은 협의 메모 → 공문 행정 문체 월별 활동록 자동 정리 (thinking_level: medium)
+ * Stage 1-A 부분 재생성: 월별 추진 계획표만 새로 설계
+ */
+export async function regenerateMonthlyPlansOnly(
+  apiKey: string,
+  config: PlcConfig,
+  onStatus?: (msg: string) => void,
+): Promise<MonthlyPlanItem[]> {
+  onStatus?.('Stage 1: 월별 추진 계획표만 목표 시수에 맞춰 재생성 중...');
+  const targetHours = config.budgetRules.targetTrainingHours ?? 15;
+
+  const { data } = await runStructuredInteraction<{ monthlyPlans: MonthlyPlanItem[] }>({
+    apiKey,
+    model: PRIMARY_MODEL,
+    input: `전문적 학습공동체 "${config.communityName}" (연구 주제: ${config.researchTopic})의 월별 추진 계획표만 새롭게 설계해 주세요.
+- 운영 기간: ${config.operatingPeriod}
+- 목표 총 시수: ${targetHours}시간 이상
+- 기존 운영 목적: ${config.annualPlan.purpose || '(없음)'}
+3월~12월 중 학사 일정에 맞는 6~8개 핵심 월별 계획을 JSON으로 반환하세요.`,
+    jsonSchema: {
+      type: 'object',
+      properties: {
+        monthlyPlans: annualPlanJsonSchema.properties.monthlyPlans,
+      },
+      required: ['monthlyPlans'],
+    },
+    thinkingLevel: 'medium',
+    stream: true,
+    onStatus,
+    onStreamProgress: (chars) =>
+      onStatus?.(`월별 추진 계획 실시간 작성 중 (${chars.toLocaleString('ko-KR')}자)...`),
+  });
+
+  return annualPlanDraftSchema.shape.monthlyPlans.parse(data.monthlyPlans);
+}
+
+/**
+ * Stage 1-B: 짧은 협의 메모 → 공문 행정 문체 월별 활동록 자동 정리 (thinking_level: medium + stream)
  */
 export async function polishActivityLogMemo(
   apiKey: string,
@@ -103,7 +153,7 @@ export async function polishActivityLogMemo(
   onStatus?.('Stage 1: 월별 활동록을 학교 공문 행정 문체로 다듬는 중...');
 
   const prompt = `당신은 대한민국 학교 전문적 학습공동체(전학공) 활동록 정리 전문가입니다.
-대표교사가 짧게 기록한 협의 메모를 공식 월별 활동록 문체(개조식 '~함.', '~임.')로 깔끔하게 정리해 주세요.
+대표교사가 기록한 협의 메모(또는 전사본)를 공식 월별 활동록 문체(개조식 '~함.', '~임.')로 깔끔하게 정리해 주세요.
 단, 교사 개인 실명은 절대 생성하거나 포함하지 말고(비식별 원칙), 메모에 없는 허위 사실을 과장하지 마세요.
 
 - 공동체명: ${config.communityName}
@@ -119,7 +169,10 @@ ${draftInput.rawMemo}`;
     input: prompt,
     jsonSchema: polishedActivityLogJsonSchema as unknown as Record<string, unknown>,
     thinkingLevel: 'medium',
+    stream: true,
     onStatus,
+    onStreamProgress: (chars) =>
+      onStatus?.(`활동록 행정 문체 정리 중 (${chars.toLocaleString('ko-KR')}자)...`),
   });
 
   return polishedActivityLogSchema.parse(data);
@@ -199,7 +252,9 @@ export async function zoomRereadReceiptWithCodeExecution(
   target: ReceiptBatchInput,
   onStatus?: (msg: string) => void,
 ): Promise<ReceiptOcrBatchResponse['receipts'][number]> {
-  onStatus?.(`Stage 2-Zoom: Code Execution으로 난독 영수증(${target.receiptId}) 확대 재판독 및 합계 검산 중...`);
+  onStatus?.(
+    `Stage 2-Zoom: Code Execution으로 난독 영수증(${target.receiptId}) 확대 재판독 및 합계 검산 중...`,
+  );
 
   const inputItems: InteractionInputItem[] = [
     {
@@ -241,18 +296,26 @@ export async function synthesizeFinalReport(
   thinkingLevel: 'medium' | 'high' = 'medium',
   onStatus?: (msg: string) => void,
 ): Promise<FinalReportResponse> {
+  const preset = getPresetById(config.budgetRules.officePresetId);
   onStatus?.(
     `Stage 3: 1년 누적 활동록 ${logs.length}건 및 정산 검산 데이터 종합 중 (1M + Code Execution · ${thinkingLevel})...`,
   );
 
   // 비식별화된 연간 컨텍스트 구성 (회원 실명 제외)
   const sanitizedContext = {
+    officeGuideline: preset.name,
     schoolName: config.schoolName,
     academicYear: config.academicYear,
     communityName: config.communityName,
     researchTopic: config.researchTopic,
     operatingPeriod: config.operatingPeriod,
     memberSummary: buildAnonymizedMemberSummary(config),
+    trainingQualificationSummary: {
+      targetTrainingHours: audit.targetTrainingHours,
+      minAttendanceRatePercent: audit.minAttendanceRatePercent,
+      totalMembers: audit.memberHours.length,
+      qualifiedMemberCount: audit.qualifiedMemberCount,
+    },
     annualPlanPurpose: config.annualPlan.purpose,
     expectedOutcomes: config.annualPlan.expectedOutcomes,
     activityLogs: logs.map((l) => ({
@@ -292,7 +355,7 @@ export async function synthesizeFinalReport(
 1. 먼저 Python code_execution 도구로 활동록의 총 횟수, 총 누적 이수시간, 평균 참석 인원, 목별 예산 합계, 총 집행률(%), 협의비 비중(%)을 교차 검산하고 그 결과를 codeExecutionVerificationNote 필드에 간결히 기록하세요.
 2. 교사 개인 실명은 절대 기재하지 마세요.
 3. 실제 누적된 활동록에 근거하여 수업·평가 실천 사례와 연간 성과를 구체적·공문 행정 문체('~함.', '~임.')로 서술하세요.
-4. 예산 정산 총평(budgetExecutionReview)에는 정확한 집행액·잔액·집행률과 협의비 규정 준수 여부를 반영하세요.
+4. 예산 정산 총평(budgetExecutionReview)에는 정확한 집행액·잔액·집행률과 협의비 규정 준수 여부, 직무연수 이수 기준(${audit.targetTrainingHours}시간 / ${audit.minAttendanceRatePercent}% 이상 출석) 달성 현황을 반영하세요.
 
 [연간 누적 데이터]
 ${JSON.stringify(sanitizedContext, null, 2)}`;

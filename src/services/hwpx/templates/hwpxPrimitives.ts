@@ -1,3 +1,4 @@
+import { buildPictureRunXml, type HwpxBinaryImage } from '../hwpxImageHelper';
 import { escapeXml } from '../xmlEscape';
 
 /**
@@ -16,7 +17,7 @@ let runningId = 1000;
 export function resetHwpxIdCounter(): void {
   runningId = 1000;
 }
-function nextId(): string {
+export function nextHwpxId(): string {
   runningId += 1;
   return String(runningId);
 }
@@ -38,7 +39,7 @@ export function p(text: string, options: ParagraphOptions = {}): string {
         `<hp:run charPrIDRef="${charPrId}"><hp:t>${escapeXml(line)}</hp:t></hp:run>`,
     )
     .join('');
-  return `<hp:p id="${nextId()}" paraPrIDRef="${paraPrId}" styleIDRef="0" pageBreak="${pageBreak}" columnBreak="0" merged="0">${runs}</hp:p>`;
+  return `<hp:p id="${nextHwpxId()}" paraPrIDRef="${paraPrId}" styleIDRef="0" pageBreak="${pageBreak}" columnBreak="0" merged="0">${runs}</hp:p>`;
 }
 
 export function titleParagraph(title: string, subtitle?: string): string {
@@ -63,12 +64,15 @@ export interface TableCellSpec {
   bold?: boolean;
   alert?: boolean;
   colSpan?: number;
+  image?: HwpxBinaryImage;
+  imageCaption?: string;
 }
 
 export interface TableRowSpec {
   cells: TableCellSpec[];
   isHeader?: boolean;
   isSummary?: boolean;
+  heightHwp?: number;
 }
 
 /**
@@ -87,11 +91,13 @@ export function buildTableXml(columnWeights: number[], rows: TableRowSpec[]): st
   const colWidths = distributeColumnWidths(columnWeights);
   const colCnt = colWidths.length;
   const rowCnt = rows.length;
-  const tableId = nextId();
+  const tableId = nextHwpxId();
+  const totalHeight = rows.reduce((acc, r) => acc + (r.heightHwp ?? 1800), 0);
 
   const rowsXml = rows
     .map((row, rowIndex) => {
       const borderFillId = row.isHeader ? 3 : row.isSummary ? 4 : 2;
+      const rowHeight = row.heightHwp ?? 1800;
       let colCursor = 0;
 
       const cellsXml = row.cells
@@ -113,21 +119,46 @@ export function buildTableXml(columnWeights: number[], rows: TableRowSpec[]): st
                 ? 6
                 : 0;
 
-          const cellParagraphs = cell.text
-            .split('\n')
-            .map(
-              (line) =>
-                `<hp:p id="${nextId()}" paraPrIDRef="${paraPrId}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="${charPrId}"><hp:t>${escapeXml(line)}</hp:t></hp:run></hp:p>`,
-            )
-            .join('');
+          const paragraphs: string[] = [];
+
+          if (cell.image) {
+            const picRun = buildPictureRunXml(
+              cell.image,
+              nextHwpxId(),
+              cell.imageCaption || cell.text,
+            );
+            paragraphs.push(
+              `<hp:p id="${nextHwpxId()}" paraPrIDRef="1" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">${picRun}</hp:p>`,
+            );
+          }
+
+          if (cell.text) {
+            for (const line of cell.text.split('\n')) {
+              paragraphs.push(
+                `<hp:p id="${nextHwpxId()}" paraPrIDRef="${paraPrId}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="${charPrId}"><hp:t>${escapeXml(line)}</hp:t></hp:run></hp:p>`,
+              );
+            }
+          }
+
+          if (cell.imageCaption) {
+            paragraphs.push(
+              `<hp:p id="${nextHwpxId()}" paraPrIDRef="1" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="4"><hp:t>${escapeXml(cell.imageCaption)}</hp:t></hp:run></hp:p>`,
+            );
+          }
+
+          if (paragraphs.length === 0) {
+            paragraphs.push(
+              `<hp:p id="${nextHwpxId()}" paraPrIDRef="${paraPrId}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="${charPrId}"><hp:t/></hp:run></hp:p>`,
+            );
+          }
 
           return `<hp:tc name="" header="${row.isHeader ? '1' : '0'}" hasMargin="1" protect="0" editable="0" dirty="0" borderFillIDRef="${borderFillId}">
-  <hp:subList id="${nextId()}" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">
-    ${cellParagraphs}
+  <hp:subList id="${nextHwpxId()}" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">
+    ${paragraphs.join('\n    ')}
   </hp:subList>
   <hp:cellAddr colAddr="${colAddr}" rowAddr="${rowIndex}"/>
   <hp:cellSpan colSpan="${span}" rowSpan="1"/>
-  <hp:cellSz width="${cellWidth}" height="1800"/>
+  <hp:cellSz width="${cellWidth}" height="${rowHeight}"/>
   <hp:cellMargin left="220" right="220" top="140" bottom="140"/>
 </hp:tc>`;
         })
@@ -137,10 +168,10 @@ export function buildTableXml(columnWeights: number[], rows: TableRowSpec[]): st
     })
     .join('\n');
 
-  return `<hp:p id="${nextId()}" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">
+  return `<hp:p id="${nextHwpxId()}" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">
   <hp:run charPrIDRef="0">
     <hp:tbl id="${tableId}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="${rowCnt}" colCnt="${colCnt}" cellSpacing="0" borderFillIDRef="2" noAdjust="0">
-      <hp:sz width="${A4_CONTENT_WIDTH}" widthRelTo="ABSOLUTE" height="${rowCnt * 1800}" heightRelTo="ABSOLUTE" protect="0"/>
+      <hp:sz width="${A4_CONTENT_WIDTH}" widthRelTo="ABSOLUTE" height="${totalHeight}" heightRelTo="ABSOLUTE" protect="0"/>
       <hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>
       <hp:outMargin left="0" right="0" top="180" bottom="240"/>
       <hp:inMargin left="220" right="220" top="140" bottom="140"/>
@@ -151,10 +182,80 @@ export function buildTableXml(columnWeights: number[], rows: TableRowSpec[]): st
 }
 
 /**
+ * 한국 학교 내부결재 표준 결재란 표 (좌측 공백 셀 + 우측 결재선: 담당 | 부장 | 교감 | 교장)
+ */
+export function buildApprovalBoxXml(
+  roles: string[] = ['담당', '부장', '교감', '교장'],
+): string {
+  const safeRoles = roles.length > 0 ? roles.slice(0, 5) : ['담당', '부장', '교감', '교장'];
+  const roleWeight = 11;
+  const labelWeight = 7;
+  const spacerWeight = Math.max(20, 100 - labelWeight - roleWeight * safeRoles.length);
+  const weights = [spacerWeight, labelWeight, ...safeRoles.map(() => roleWeight)];
+
+  const headerRow: TableRowSpec = {
+    isHeader: true,
+    heightHwp: 1400,
+    cells: [
+      { text: '결재선', align: 'center' },
+      { text: '구분', align: 'center' },
+      ...safeRoles.map((r) => ({ text: r, align: 'center' as const })),
+    ],
+  };
+
+  const signRow: TableRowSpec = {
+    heightHwp: 2600,
+    cells: [
+      { text: '내부결재 / 확인 서명란', align: 'center' },
+      { text: '서명', align: 'center', bold: true },
+      ...safeRoles.map(() => ({ text: ' ', align: 'center' as const })),
+    ],
+  };
+
+  return buildTableXml(weights, [headerRow, signRow]);
+}
+
+/**
+ * 2열 사진대지 / 증빙 이미지 그리드 표 생성 유틸
+ */
+export function buildTwoColumnImageGridXml(
+  items: Array<{ image: HwpxBinaryImage; title?: string; caption: string }>,
+  rowHeightHwp = 18500,
+): string {
+  const rows: TableRowSpec[] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    const left = items[i]!;
+    const right = items[i + 1];
+    rows.push({
+      heightHwp: rowHeightHwp,
+      cells: [
+        {
+          text: left.title ?? '',
+          align: 'center',
+          bold: Boolean(left.title),
+          image: left.image,
+          imageCaption: left.caption,
+        },
+        right
+          ? {
+              text: right.title ?? '',
+              align: 'center',
+              bold: Boolean(right.title),
+              image: right.image,
+              imageCaption: right.caption,
+            }
+          : { text: '', align: 'center' },
+      ],
+    });
+  }
+  return buildTableXml([50, 50], rows);
+}
+
+/**
  * OWPML section0.xml 문서 래퍼 (A4 용지 및 공문서 표준 여백 정의 포함)
  */
 export function wrapSectionXml(bodyXmlBlocks: string[]): string {
-  const secPrXml = `<hp:p id="${nextId()}" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">
+  const secPrXml = `<hp:p id="${nextHwpxId()}" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">
   <hp:run charPrIDRef="0">
     <hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" outlineShapeIDRef="1" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0">
       <hp:grid lineGrid="0" charGrid="0" wonggojiFormat="0"/>
