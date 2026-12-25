@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --surface-page: #f6f5f1;
+    --surface-card: #ffffff;
+    --surface-subtle: #efede6;
+    --ink-primary: #1c1b18;
+    --ink-secondary: #5c5a52;
+    --accent-forest: #1e4d3b;
+    --accent-forest-hover: #163b2d;
+    --border-hairline: #e2dfd5;
+    --status-ok: #157347;
+    --status-warn: #b45309;
+    --status-danger: #b91c1c;
+  }
+
+  html {
+    font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    font-feature-settings: "tnum" 0;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Native <dialog> scroll containment & backdrop (Modern Web Guidance) */
+  dialog:modal {
+    overscroll-behavior: contain;
+    margin: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    max-width: min(92vw, 760px);
+    max-height: 90dvh;
+  }
+
+  dialog::backdrop {
+    background: rgb(28 27 24 / 0.52);
+    backdrop-filter: blur(3px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  /* Accessible focus ring */
+  :is(button, a, input, textarea, select, [tabindex="0"]):focus-visible {
+    outline: 2.5px solid var(--accent-forest);
+    outline-offset: 2px;
+  }
+
+  /* Non-intrusive invalid state only after interaction */
+  input:user-invalid,
+  textarea:user-invalid,
+  select:user-invalid {
+    border-color: var(--status-danger);
+  }
+}
+
+/* Accessible tablist underline indicator (not color alone) */
+.plc-tablist {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: inline proximity;
+}
+.plc-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.plc-tab {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.plc-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  border-block-end: 3px solid var(--accent-forest);
+}
+
+/* Responsive table wrapper with container query */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.table-wrapper table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.table-wrapper thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+/* Print styles for A4 official Korean administrative document preview */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 18mm 18mm 14mm 18mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .print-break-before {
+    break-before: page;
+  }
+}
