@@ -128,7 +128,7 @@ export function PlcHeaderBar({
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E4D3B] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#163B2D] disabled:opacity-60 cursor-pointer"
             >
               <Package className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isExportingZip ? 'ZIP 생성 중…' : '5종 .hwpx ZIP'}</span>
+              <span>{isExportingZip ? 'ZIP 생성 중…' : '6종 .hwpx ZIP'}</span>
             </button>
           </div>
         </div>

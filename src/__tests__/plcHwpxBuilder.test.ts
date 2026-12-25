@@ -155,7 +155,7 @@ describe('plcHwpxBuilder (5종 .hwpx + BinData 이미지 임베딩 + 결재란)'
     const outerZip = await JSZip.loadAsync(pkg.bytes);
     const fileNames = Object.keys(outerZip.files);
 
-    expect(fileNames.filter((n) => n.endsWith('.hwpx'))).toHaveLength(5);
+    expect(fileNames.filter((n) => n.endsWith('.hwpx'))).toHaveLength(6);
     expect(fileNames.filter((n) => n.endsWith('.csv'))).toHaveLength(1);
 
     for (const hwpxName of fileNames.filter((n) => n.endsWith('.hwpx'))) {

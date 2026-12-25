@@ -24,6 +24,7 @@ const WORKSPACES_STORE = 'workspaces';
 const META_STORE = 'meta';
 const ACTIVE_ID_KEY = 'activeWorkspaceId';
 const API_KEY_STORAGE_KEY = 'plc-studio-gemini-api-key';
+const LAST_BACKUP_STORAGE_KEY = 'plc-studio-last-backup-at';
 
 let dbPromise: Promise<IDBPDatabase<PlcStudioDbSchema>> | null = null;
 
@@ -78,6 +79,17 @@ async function migrateLegacyIfNeeded(db: IDBPDatabase<PlcStudioDbSchema>): Promi
     const normalized = ensureWorkspaceId({ ...legacy, id: legacy.id || 'ws-migrated-v1' });
     await db.put(WORKSPACES_STORE, normalized);
     await db.put(META_STORE, normalized.id, ACTIVE_ID_KEY);
+  }
+}
+
+export async function loadAllWorkspacesFromDb(): Promise<Array<PlcWorkspaceData & { id: string }>> {
+  try {
+    const db = await getDb();
+    await migrateLegacyIfNeeded(db);
+    const all = await db.getAll(WORKSPACES_STORE);
+    return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  } catch {
+    return [];
   }
 }
 
@@ -244,6 +256,24 @@ export function loadStoredApiKey(): string {
   } catch {
     return '';
   }
+}
+
+export function loadLastBackupAt(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_BACKUP_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function markBackupTimestampNow(): string {
+  const iso = new Date().toISOString();
+  try {
+    window.localStorage.setItem(LAST_BACKUP_STORAGE_KEY, iso);
+  } catch {
+    // ignore
+  }
+  return iso;
 }
 
 export function saveStoredApiKey(apiKey: string): void {

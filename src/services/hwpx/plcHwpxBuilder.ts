@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import type { BudgetAuditReport, PlcWorkspaceData } from '../../types/plc';
 import { buildSettlementCsv } from '../budget/settlementCsvExporter';
 import type { HwpxBinaryImage } from './hwpxImageHelper';
+import { buildAttendanceSheetSectionXml } from './templates/attendanceSheetSectionXml';
 import { buildBudgetSectionXml } from './templates/budgetSectionXml';
 import { buildContainerXml, buildManifestXml, buildVersionXml } from './templates/containerXml';
 import { buildContentHpf } from './templates/contentHpf';
@@ -10,9 +11,11 @@ import { buildLogSectionXml } from './templates/logSectionXml';
 import { buildPlanSectionXml } from './templates/planSectionXml';
 import { buildReceiptAttachmentSectionXml } from './templates/receiptAttachmentSectionXml';
 import { buildReportSectionXml } from './templates/reportSectionXml';
+import type { SchoolAggregationReport } from '../coordinator/schoolAggregator';
+import { buildSchoolSummarySectionXml } from './templates/schoolSummarySectionXml';
 import { sanitizeFilename } from './xmlEscape';
 
-export type PlcDocumentType = 'plan' | 'logs' | 'budget' | 'report' | 'evidence';
+export type PlcDocumentType = 'plan' | 'logs' | 'budget' | 'report' | 'evidence' | 'attendance';
 
 export interface BuiltHwpxFile {
   docType: PlcDocumentType;
@@ -131,6 +134,19 @@ export async function buildSingleHwpx(
         bytes,
       };
     }
+    case 'attendance': {
+      const title = `${year}학년도 전문적 학습공동체 직무연수 출석부 및 이수현황`;
+      const sectionXml = buildAttendanceSheetSectionXml(workspace, audit);
+      const bytes = await packHwpxZip(title, sectionXml);
+      return {
+        docType,
+        filename: `6_직무연수_출석부_이수현황_${baseName}.hwpx`,
+        title,
+        sectionXml,
+        embeddedImageCount: 0,
+        bytes,
+      };
+    }
   }
 }
 
@@ -138,7 +154,14 @@ export async function buildPlcPackageZip(
   workspace: PlcWorkspaceData,
   audit: BudgetAuditReport,
 ): Promise<{ filename: string; bytes: Uint8Array; files: BuiltHwpxFile[] }> {
-  const docTypes: PlcDocumentType[] = ['plan', 'logs', 'budget', 'report', 'evidence'];
+  const docTypes: PlcDocumentType[] = [
+    'plan',
+    'logs',
+    'budget',
+    'report',
+    'evidence',
+    'attendance',
+  ];
   const files = await Promise.all(
     docTypes.map((docType) => buildSingleHwpx(docType, workspace, audit)),
   );
@@ -150,13 +173,27 @@ export async function buildPlcPackageZip(
 
   const baseName = sanitizeFilename(workspace.config.communityName || '전학공');
   const csvContent = buildSettlementCsv(workspace, audit);
-  zip.file(`6_에듀파인_예산정산서_${baseName}.csv`, csvContent, { compression: 'DEFLATE' });
+  zip.file(`7_에듀파인_예산정산서_${baseName}.csv`, csvContent, { compression: 'DEFLATE' });
 
   const bytes = await zip.generateAsync({ type: 'uint8array' });
   return {
-    filename: `PLCStudio_${workspace.config.academicYear}_${baseName}_5종패키지.zip`,
+    filename: `PLCStudio_${workspace.config.academicYear}_${baseName}_6종패키지.zip`,
     bytes,
     files,
+  };
+}
+
+export async function buildSchoolSummaryHwpx(
+  report: SchoolAggregationReport,
+): Promise<{ filename: string; sectionXml: string; bytes: Uint8Array }> {
+  const title = `${report.academicYear}학년도 ${report.schoolName} 전문적 학습공동체 총괄 취합보고서`;
+  const sectionXml = buildSchoolSummarySectionXml(report);
+  const bytes = await packHwpxZip(title, sectionXml);
+  const schoolSafe = sanitizeFilename(report.schoolName || '학교');
+  return {
+    filename: `학교_전학공_총괄_취합보고서_${report.academicYear}_${schoolSafe}.hwpx`,
+    sectionXml,
+    bytes,
   };
 }
 

@@ -8,6 +8,7 @@ import {
   Loader2,
   Package,
   Plus,
+  Presentation,
   Printer,
   Sparkles,
   Trash2,
@@ -33,7 +34,9 @@ interface FinalReportTabProps {
   onSetFinalReport: (report: PlcFinalReport | null) => void;
   onDownloadReportHwpx: () => void;
   onDownloadEvidenceHwpx: () => void;
+  onDownloadAttendanceHwpx: () => void;
   onDownloadAllZip: () => void;
+  onOpenPresentation: () => void;
   onOpenApiKeyModal: () => void;
 }
 
@@ -46,7 +49,9 @@ export function FinalReportTab({
   onSetFinalReport,
   onDownloadReportHwpx,
   onDownloadEvidenceHwpx,
+  onDownloadAttendanceHwpx,
   onDownloadAllZip,
+  onOpenPresentation,
   onOpenApiKeyModal,
 }: FinalReportTabProps) {
   const baseId = useId();
@@ -236,6 +241,14 @@ export function FinalReportTab({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={onOpenPresentation}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E4D3B]/30 bg-[#EAF1EE] px-3 py-2 text-xs font-semibold text-[#1E4D3B] hover:bg-[#DDE9E3] cursor-pointer"
+            >
+              <Presentation className="h-3.5 w-3.5" aria-hidden="true" />
+              성과 발표 슬라이드 / .pptx
+            </button>
+            <button
+              type="button"
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(
@@ -270,11 +283,19 @@ export function FinalReportTab({
             </button>
             <button
               type="button"
+              onClick={onDownloadAttendanceHwpx}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
+            >
+              <FileDown className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
+              6_출석부.hwpx
+            </button>
+            <button
+              type="button"
               onClick={onDownloadAllZip}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#1C1B18] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#33312B] cursor-pointer"
             >
               <Package className="h-3.5 w-3.5" aria-hidden="true" />
-              5종 전체 일괄 ZIP
+              6종 전체 일괄 ZIP
             </button>
             <button
               type="button"

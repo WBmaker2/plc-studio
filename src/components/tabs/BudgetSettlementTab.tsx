@@ -19,7 +19,9 @@ import {
   buildEdufineAnnualSettlementDraft,
   buildEdufineReceiptDraft,
 } from '../../services/budget/edufineDraftBuilder';
+import { calculateLecturerTax } from '../../services/budget/lecturerTaxCalculator';
 import { formatKRW } from '../../services/budget/plcBudgetEngine';
+import { runPreAuditCheck } from '../../services/budget/preAuditChecker';
 import { zoomRereadReceiptWithCodeExecution } from '../../services/gemini/plcPipeline';
 import {
   BUDGET_CATEGORIES,
@@ -33,6 +35,7 @@ import {
   type ReceiptItem,
 } from '../../types/plc';
 import { BudgetDonutChart } from '../budget/BudgetDonutChart';
+import { PreAuditScoreCard } from '../budget/PreAuditScoreCard';
 
 interface BudgetSettlementTabProps {
   config: PlcConfig;
@@ -83,6 +86,11 @@ export function BudgetSettlementTab({
       setErrorMsg('클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.');
     }
   };
+
+  const preAudit = useMemo(
+    () => runPreAuditCheck(logs, receipts, audit),
+    [logs, receipts, audit],
+  );
 
   const filteredReceipts = useMemo(() => {
     const sorted = [...receipts].sort((a, b) => a.receiptDate.localeCompare(b.receiptDate));
@@ -249,6 +257,9 @@ export function BudgetSettlementTab({
           </span>
         </section>
       )}
+
+      {/* Pre-Audit Risk Score Card (활동록-영수증 일자 괴리 · 증빙 첨부율 · 반려 위험도) */}
+      <PreAuditScoreCard preAudit={preAudit} />
 
       {/* Analytics Row: Extracted SVG Donut Chart + Category Progress Bars */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -783,6 +794,37 @@ export function BudgetSettlementTab({
                                     직접 확인 완료
                                   </label>
                                 </div>
+
+                                {/* 외부강사비 기타소득 원천징수(8.8%) 자동 계산 카드 */}
+                                {receipt.budgetCategory === 'LECTURER' && (() => {
+                                  const tax = calculateLecturerTax(receipt.totalAmount);
+                                  return (
+                                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs text-indigo-950 space-y-1 tabular-nums">
+                                      <p className="font-bold text-indigo-900">
+                                        외부강사 기타소득 원천징수(8.8%) 참고 검산
+                                      </p>
+                                      {tax.isTaxExempt ? (
+                                        <p>
+                                          총 강사료 <strong>{formatKRW(tax.grossAmount)}</strong>은 125,000원 이하(기타소득금액 50,000원 이하)로{' '}
+                                          <strong>과세최저한 원천징수 면제</strong> → 강사 실지급액{' '}
+                                          <strong>{formatKRW(tax.netPayment)}</strong>
+                                        </p>
+                                      ) : (
+                                        <p>
+                                          총액 <strong>{formatKRW(tax.grossAmount)}</strong> − 원천징수{' '}
+                                          <strong>{formatKRW(tax.totalTaxWithheld)}</strong> (소득세{' '}
+                                          {formatKRW(tax.incomeTax)} + 지방소득세 {formatKRW(tax.localIncomeTax)}) ={' '}
+                                          <strong className="text-[#1E4D3B]">
+                                            강사 실지급액 {formatKRW(tax.netPayment)}
+                                          </strong>
+                                        </p>
+                                      )}
+                                      <p className="text-[10px] text-indigo-800/80">
+                                        ※ 원단위 절사 적용 참고 검산이며, 최종 원천징수 신고는 학교 행정실 기준을 따릅니다.
+                                      </p>
+                                    </div>
+                                  );
+                                })()}
                               </div>
 
                               {/* Masked image preview + Zoom Re-read */}

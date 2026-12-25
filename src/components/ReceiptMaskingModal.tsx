@@ -77,15 +77,43 @@ export function ReceiptMaskingModal({
     const defaultSessionId = logs[logs.length - 1]?.id ?? '';
     const loaded: PendingReceiptFile[] = [];
 
-    for (const file of files) {
-      const dataUrl = await readFileAsDataUrl(file);
-      loaded.push({
-        id: `rcpt-up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        fileName: file.name,
-        previewDataUrl: dataUrl,
-        sessionId: defaultSessionId,
-        masks: getDefaultReceiptMasks(),
-      });
+    try {
+      setErrorText(null);
+      for (const file of files) {
+        const isPdf =
+          file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        if (isPdf) {
+          setProgressText(`PDF 전자영수증(${file.name})을 로컬 Canvas 이미지로 변환 중...`);
+          const { renderPdfReceiptToImages } = await import(
+            '../services/privacy/pdfReceiptRenderer'
+          );
+          const pages = await renderPdfReceiptToImages(file, 3);
+          for (const page of pages) {
+            loaded.push({
+              id: `rcpt-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              fileName: page.fileName,
+              previewDataUrl: page.previewDataUrl,
+              sessionId: defaultSessionId,
+              masks: getDefaultReceiptMasks('online_invoice'),
+            });
+          }
+        } else {
+          const dataUrl = await readFileAsDataUrl(file);
+          loaded.push({
+            id: `rcpt-up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            fileName: file.name,
+            previewDataUrl: dataUrl,
+            sessionId: defaultSessionId,
+            masks: getDefaultReceiptMasks('card_slip'),
+          });
+        }
+      }
+    } catch (err) {
+      setErrorText(
+        err instanceof Error ? err.message : '영수증/PDF 파일을 불러오는 중 오류가 발생했습니다.',
+      );
+    } finally {
+      setProgressText('');
     }
 
     setQueue((prev) => [...prev, ...loaded]);
@@ -303,10 +331,10 @@ export function ReceiptMaskingModal({
             </div>
             <label className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-[#1E4D3B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#163B2D] cursor-pointer">
               <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>영수증 사진 추가 (다건 가능)</span>
+              <span>영수증 사진 / PDF 추가</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/*,application/pdf,.pdf"
                 multiple
                 onChange={handleFilesSelected}
                 className="sr-only"
@@ -339,14 +367,14 @@ export function ReceiptMaskingModal({
             <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#D6D2C4] bg-[#FAF9F5] py-14 text-center hover:border-[#1E4D3B] cursor-pointer transition">
               <ImagePlus className="h-9 w-9 text-[#5C5A52]" aria-hidden="true" />
               <span className="text-sm font-semibold text-[#1C1B18]">
-                법인카드·학교카드 영수증 사진을 선택하세요 (3~5장 일괄 배치 권장)
+                영수증 사진 또는 PDF 전자영수증·거래명세서를 선택하세요 (다건 가능)
               </span>
               <span className="text-xs text-[#5C5A52]">
-                기본 하단 가림막이 자동 적용되며, 추가로 원하는 영역을 드래그해 가릴 수 있습니다.
+                PDF도 로컬 Canvas로 변환해 카드번호·주문자 영역을 안전하게 마스킹한 뒤 OCR 판독합니다.
               </span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/*,application/pdf,.pdf"
                 multiple
                 onChange={handleFilesSelected}
                 className="sr-only"

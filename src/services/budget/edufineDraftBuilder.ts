@@ -6,6 +6,7 @@ import {
   type PlcConfig,
   type ReceiptAuditResult,
 } from '../../types/plc';
+import { calculateLecturerTax } from './lecturerTaxCalculator';
 import { formatKRW } from './plcBudgetEngine';
 
 /**
@@ -35,6 +36,14 @@ export function buildEdufineReceiptDraft(
       ? `\n  라. 협의비 기준 점검: 참석 ${receiptAudit.attendeeCount}명 기준 1인당 ${formatKRW(receiptAudit.perPersonAmount ?? 0)} (상한 ${formatKRW(config.budgetRules.maxRefreshmentPerPerson)} ${receiptAudit.isRefreshmentPerPersonExceeded ? '초과 — 조정 필요' : '준수'})`
       : '';
 
+  const lecturerTax =
+    receipt.budgetCategory === 'LECTURER' ? calculateLecturerTax(receipt.totalAmount) : null;
+  const lecturerLine = lecturerTax
+    ? lecturerTax.isTaxExempt
+      ? `\n  라-2. 외부강사 원천징수(참고): 건별 125,000원 이하(기타소득금액 50,000원 이하) 과세최저한 면제 → 실지급액 ${formatKRW(lecturerTax.netPayment)}`
+      : `\n  라-2. 외부강사 원천징수(참고 8.8%): 총액 ${formatKRW(lecturerTax.grossAmount)} - 원천징수 ${formatKRW(lecturerTax.totalTaxWithheld)}(소득세 ${formatKRW(lecturerTax.incomeTax)} + 지방소득세 ${formatKRW(lecturerTax.localIncomeTax)}) = 실지급액 ${formatKRW(lecturerTax.netPayment)}`
+    : '';
+
   return `[제목] ${title}
 
 1. 관련: ${config.academicYear}학년도 ${config.schoolName || '본교'} 전문적 학습공동체 운영 계획 (${preset.shortLabel})
@@ -44,10 +53,10 @@ export function buildEdufineReceiptDraft(
   다. 집행 금액: 금${receipt.totalAmount.toLocaleString('ko-KR')}원 (금${formatKRW(receipt.totalAmount)})
   라. 세부 산출 기초
 ${itemLines}
-  마. 연동 활동: ${receiptAudit?.sessionLabel ?? '정기 협의회'}${refreshmentLine}
+  마. 연동 활동: ${receiptAudit?.sessionLabel ?? '정기 협의회'}${refreshmentLine}${lecturerLine}
   바. 예산 과목: 학교회계 > 교수학습활동지원 > 전문적 학습공동체 운영비 (${categoryLabel})
 
-붙임  1. 카드 영수증(또는 거래명세서) 1부.
+붙임  1. ${receipt.budgetCategory === 'LECTURER' ? '외부강사 수당 지급조서 및 강의확인서' : '카드 영수증(또는 거래명세서)'} 1부.
       2. 전문적 학습공동체 활동록(협의록) 1부.  끝.`;
 }
 

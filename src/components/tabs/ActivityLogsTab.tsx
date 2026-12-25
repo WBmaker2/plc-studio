@@ -37,6 +37,7 @@ interface ActivityLogsTabProps {
   onUpdateLog: (id: string, updater: (prev: ActivitySessionLog) => ActivitySessionLog) => void;
   onDeleteLog: (id: string) => void;
   onDownloadLogsHwpx: () => void;
+  onDownloadAttendanceHwpx: () => void;
   onOpenApiKeyModal: () => void;
 }
 
@@ -59,6 +60,7 @@ export function ActivityLogsTab({
   onUpdateLog,
   onDeleteLog,
   onDownloadLogsHwpx,
+  onDownloadAttendanceHwpx,
   onOpenApiKeyModal,
 }: ActivityLogsTabProps) {
   const formId = useId();
@@ -327,6 +329,14 @@ export function ActivityLogsTab({
           >
             <FileDown className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
             2_월별_활동록_모음.hwpx
+          </button>
+          <button
+            type="button"
+            onClick={onDownloadAttendanceHwpx}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] hover:bg-[#F6F5F1] cursor-pointer"
+          >
+            <FileDown className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
+            6_출석부_이수현황.hwpx
           </button>
         </div>
       </div>

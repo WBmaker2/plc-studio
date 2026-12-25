@@ -17,7 +17,9 @@ import {
 } from 'lucide-react';
 import { triggerDownloadBytes } from '../services/hwpx/plcHwpxBuilder';
 import { sanitizeFilename } from '../services/hwpx/xmlEscape';
+import { markBackupTimestampNow } from '../services/storage/plcDb';
 import type { WorkspaceSummaryMeta } from '../types/plc';
+import { StorageHealthBanner } from './StorageHealthBanner';
 
 interface BackupRestoreModalProps {
   open: boolean;
@@ -65,6 +67,7 @@ export function BackupRestoreModal({
   const [draftKey, setDraftKey] = useState(apiKey);
   const [newWsName, setNewWsName] = useState('');
   const [showKey, setShowKey] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -148,6 +151,7 @@ export function BackupRestoreModal({
     const dateStamp = new Date().toISOString().slice(0, 10);
     const filename = `PLCStudio_백업_${academicYear}_${sanitizeFilename(communityName)}_${dateStamp}.json`;
     triggerDownloadBytes(json, filename, 'application/json;charset=utf-8');
+    setLastBackupAt(markBackupTimestampNow());
     setStatusMessage({
       type: 'success',
       text: `전체 백업 파일(${filename})을 다운로드했습니다. (API 키 제외)`,
@@ -372,11 +376,12 @@ export function BackupRestoreModal({
             )}
           </div>
 
-          {/* Section 3: JSON Backup, Anonymized Template & Restore */}
+          {/* Section 3: JSON Backup, Anonymized Template & Storage Health */}
           <div className="space-y-3 rounded-xl border border-[#E2DFD5] p-4">
             <h2 className="text-sm font-bold text-[#1C1B18]">
               JSON 백업 / 복원 &amp; 동료 교사 공유용 비식별 템플릿
             </h2>
+            <StorageHealthBanner lastBackupAtOverride={lastBackupAt} />
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"

@@ -42,6 +42,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/@google/genai')) return 'vendor-genai';
+          if (id.includes('node_modules/pdfjs-dist')) return 'vendor-pdfjs';
+          if (id.includes('node_modules/pptxgenjs')) return 'vendor-pptxgen';
           if (id.includes('node_modules/jszip')) return 'vendor-jszip';
           if (id.includes('node_modules/zod')) return 'vendor-zod';
           if (id.includes('node_modules/lucide-react')) return 'vendor-icons';

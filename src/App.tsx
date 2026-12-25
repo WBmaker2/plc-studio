@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
-import { BookOpenCheck, CalendarDays, FileText, RotateCcw, Wallet } from 'lucide-react';
+import { BookOpenCheck, Building2, CalendarDays, FileText, RotateCcw, Wallet } from 'lucide-react';
 import { PlcHeaderBar } from './components/PlcHeaderBar';
 import { usePlcWorkspace } from './hooks/usePlcWorkspace';
 import { buildSettlementCsv } from './services/budget/settlementCsvExporter';
@@ -7,7 +7,7 @@ import type { PlcDocumentType } from './services/hwpx/plcHwpxBuilder';
 import { sanitizeFilename } from './services/hwpx/xmlEscape';
 import type { WorkspaceTabId } from './types/plc';
 
-// P3 Code Splitting: 지연 로딩으로 초기 JS 번들을 대폭 경량화
+// Code Splitting: 모든 탭과 모달을 지연 로딩하여 초기 JS 엔트리 최소화
 const AnnualPlanTab = lazy(() =>
   import('./components/tabs/AnnualPlanTab').then((m) => ({ default: m.AnnualPlanTab })),
 );
@@ -22,11 +22,21 @@ const BudgetSettlementTab = lazy(() =>
 const FinalReportTab = lazy(() =>
   import('./components/tabs/FinalReportTab').then((m) => ({ default: m.FinalReportTab })),
 );
+const SchoolCoordinatorTab = lazy(() =>
+  import('./components/tabs/SchoolCoordinatorTab').then((m) => ({
+    default: m.SchoolCoordinatorTab,
+  })),
+);
 const BackupRestoreModal = lazy(() =>
   import('./components/BackupRestoreModal').then((m) => ({ default: m.BackupRestoreModal })),
 );
 const ReceiptMaskingModal = lazy(() =>
   import('./components/ReceiptMaskingModal').then((m) => ({ default: m.ReceiptMaskingModal })),
+);
+const PresentationDeckModal = lazy(() =>
+  import('./components/report/PresentationDeckModal').then((m) => ({
+    default: m.PresentationDeckModal,
+  })),
 );
 
 const WORKSPACE_TABS: Array<{
@@ -39,6 +49,7 @@ const WORKSPACE_TABS: Array<{
   { id: 'logs', step: 'STEP 2', label: '월별 활동록 타임라인', icon: CalendarDays },
   { id: 'budget', step: 'STEP 3', label: '영수증 OCR & 예산 정산', icon: Wallet },
   { id: 'report', step: 'STEP 4', label: '연말 결과보고서 스튜디오', icon: BookOpenCheck },
+  { id: 'coordinator', step: 'STEP 5', label: '연구부 통합 취합', icon: Building2 },
 ];
 
 function TabLoadingFallback() {
@@ -81,6 +92,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTabId>('plan');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [maskingModalOpen, setMaskingModalOpen] = useState(false);
+  const [presentationOpen, setPresentationOpen] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -92,7 +104,6 @@ export default function App() {
     }, 3800);
   };
 
-  // JSZip 및 OWPML 빌더를 실제 다운로드 클릭 시에만 동적 로드
   const handleDownloadSingleHwpx = async (docType: PlcDocumentType) => {
     try {
       const { buildSingleHwpx, triggerDownloadBytes } = await import(
@@ -116,7 +127,9 @@ export default function App() {
       );
       const pkg = await buildPlcPackageZip(workspace, audit);
       triggerDownloadBytes(pkg.bytes, pkg.filename, 'application/zip');
-      showToast(`전학공 5종 .hwpx(증빙철 포함) + 에듀파인 CSV 패키지(${pkg.filename})를 생성했습니다.`);
+      showToast(
+        `전학공 6종 .hwpx(증빙철·출석부 포함) + 에듀파인 CSV 패키지(${pkg.filename})를 생성했습니다.`,
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : '일괄 ZIP 생성에 실패했습니다.');
     } finally {
@@ -175,12 +188,12 @@ export default function App() {
         onExportZip={handleDownloadAllZip}
       />
 
-      {/* 4-Tab Navigation Bar */}
+      {/* 5-Tab Navigation Bar */}
       <nav className="no-print border-b border-[#E2DFD5] bg-white" aria-label="전학공 연간 문서 단계">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div
             role="tablist"
-            aria-label="전문적 학습공동체 4단계 워크스페이스"
+            aria-label="전문적 학습공동체 5단계 워크스페이스"
             onKeyDown={handleTabKeyDown}
             className="plc-tablist gap-1"
           >
@@ -194,7 +207,9 @@ export default function App() {
                     ? audit.errorCount > 0
                       ? `위반 ${audit.errorCount}`
                       : `${workspace.receipts.length}`
-                    : null;
+                    : tab.id === 'coordinator' && workspacesMeta.length > 0
+                      ? `${workspacesMeta.length}팀`
+                      : null;
 
               return (
                 <button
@@ -208,14 +223,14 @@ export default function App() {
                   aria-selected={selected}
                   tabIndex={selected ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`plc-tab inline-flex items-center gap-2 px-4 py-3.5 text-sm transition cursor-pointer ${
+                  className={`plc-tab inline-flex items-center gap-2 px-3.5 py-3.5 text-sm transition cursor-pointer ${
                     selected
                       ? 'font-bold text-[#1E4D3B]'
                       : 'font-medium text-[#5C5A52] hover:text-[#1C1B18]'
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="hidden md:inline text-[10px] font-bold tracking-wider text-[#8A877D]">
+                  <span className="hidden lg:inline text-[10px] font-bold tracking-wider text-[#8A877D]">
                     {tab.step}
                   </span>
                   <span>{tab.label}</span>
@@ -266,6 +281,7 @@ export default function App() {
                 onUpdateLog={updateLog}
                 onDeleteLog={deleteLog}
                 onDownloadLogsHwpx={() => handleDownloadSingleHwpx('logs')}
+                onDownloadAttendanceHwpx={() => handleDownloadSingleHwpx('attendance')}
                 onOpenApiKeyModal={() => setSettingsOpen(true)}
               />
             )}
@@ -302,9 +318,21 @@ export default function App() {
                 onSetFinalReport={setFinalReport}
                 onDownloadReportHwpx={() => handleDownloadSingleHwpx('report')}
                 onDownloadEvidenceHwpx={() => handleDownloadSingleHwpx('evidence')}
+                onDownloadAttendanceHwpx={() => handleDownloadSingleHwpx('attendance')}
                 onDownloadAllZip={handleDownloadAllZip}
+                onOpenPresentation={() => setPresentationOpen(true)}
                 onOpenApiKeyModal={() => setSettingsOpen(true)}
               />
+            )}
+          </div>
+
+          <div
+            role="tabpanel"
+            aria-labelledby="tab-coordinator"
+            hidden={activeTab !== 'coordinator'}
+          >
+            {activeTab === 'coordinator' && (
+              <SchoolCoordinatorTab currentWorkspace={workspace} />
             )}
           </div>
         </Suspense>
@@ -314,7 +342,7 @@ export default function App() {
       <footer className="no-print border-t border-[#E2DFD5] bg-white/70 py-4 text-center text-[11px] text-[#5C5A52]">
         <div className="mx-auto max-w-7xl px-4 flex flex-wrap items-center justify-between gap-2">
           <span>
-            PLCStudio — 전문적 학습공동체(전학공) 계획→활동→정산·결과보고서·증빙철 5종 올인원 빌더 (PWA 오프라인 지원)
+            PLCStudio v2.0 — 전학공 계획→활동→정산·결과·출석부·증빙철 6종 .hwpx &amp; 연구부 취합·.pptx 올인원 빌더 (PWA)
           </span>
           <span>
             모든 교사 실명·활동 사진·영수증 원본은 브라우저 IndexedDB에만 로컬 보관됩니다.
@@ -392,6 +420,15 @@ export default function App() {
             logs={workspace.logs}
             onAddReceipts={addReceipts}
             onOpenApiKeyModal={() => setSettingsOpen(true)}
+          />
+        )}
+
+        {presentationOpen && (
+          <PresentationDeckModal
+            open={presentationOpen}
+            onClose={() => setPresentationOpen(false)}
+            workspace={workspace}
+            audit={audit}
           />
         )}
       </Suspense>

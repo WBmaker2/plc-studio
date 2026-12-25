@@ -34,7 +34,7 @@ export type EducationOfficePresetId =
 
 export type OcrConfidence = 'HIGH' | 'MEDIUM' | 'LOW_CHECK_NEEDED';
 
-export type WorkspaceTabId = 'plan' | 'logs' | 'budget' | 'report';
+export type WorkspaceTabId = 'plan' | 'logs' | 'budget' | 'report' | 'coordinator';
 
 /**
  * 교사 실명 명단: 브라우저 로컬(IndexedDB)에만 저장되며 Gemini API로 절대 전송되지 않습니다.
