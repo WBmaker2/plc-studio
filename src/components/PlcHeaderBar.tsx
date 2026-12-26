@@ -18,6 +18,7 @@ interface PlcHeaderBarProps {
   config: PlcConfig;
   audit: BudgetAuditReport;
   hasApiKey: boolean;
+  isApiKeySessionOnly?: boolean;
   saveStatus: 'saved' | 'saving' | 'error';
   isExportingZip: boolean;
   onSwitchWorkspace: (id: string) => void;
@@ -31,6 +32,7 @@ export function PlcHeaderBar({
   config,
   audit,
   hasApiKey,
+  isApiKeySessionOnly = false,
   saveStatus,
   isExportingZip,
   onSwitchWorkspace,
@@ -105,10 +107,18 @@ export function PlcHeaderBar({
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-xs font-semibold text-[#1C1B18] transition hover:bg-[#F6F5F1] cursor-pointer"
             >
               <KeyRound className="h-3.5 w-3.5 text-[#1E4D3B]" aria-hidden="true" />
-              <span>API 키</span>
+              <span>{hasApiKey && isApiKeySessionOnly ? 'API 키 (임시)' : 'API 키'}</span>
               <span
-                className={`h-2 w-2 rounded-full ${hasApiKey ? 'bg-emerald-600' : 'bg-amber-500'}`}
-                aria-label={hasApiKey ? '연결됨' : '미설정'}
+                className={`h-2 w-2 rounded-full ${
+                  hasApiKey
+                    ? isApiKeySessionOnly
+                      ? 'bg-sky-600'
+                      : 'bg-emerald-600'
+                    : 'bg-amber-500'
+                }`}
+                aria-label={
+                  hasApiKey ? (isApiKeySessionOnly ? '공용 PC 임시 연결됨' : '연결됨') : '미설정'
+                }
               />
             </button>
 

@@ -34,11 +34,12 @@ export interface UsePlcWorkspaceResult {
   workspacesMeta: WorkspaceSummaryMeta[];
   audit: BudgetAuditReport;
   apiKey: string;
+  isApiKeySessionOnly: boolean;
   isHydrated: boolean;
   saveStatus: 'saved' | 'saving' | 'error';
   undoItem: UndoItem | null;
   clearUndo: () => void;
-  setApiKey: (key: string) => void;
+  setApiKey: (key: string, options?: { persist?: boolean }) => void;
   updateConfig: (updater: (prev: PlcConfig) => PlcConfig) => void;
   addLog: (log: ActivitySessionLog) => void;
   updateLog: (id: string, updater: (prev: ActivitySessionLog) => ActivitySessionLog) => void;
@@ -62,6 +63,7 @@ export function usePlcWorkspace(): UsePlcWorkspaceResult {
   const [workspace, setWorkspace] = useState<PlcWorkspaceData>(() => createSampleWorkspace());
   const [workspacesMeta, setWorkspacesMeta] = useState<WorkspaceSummaryMeta[]>([]);
   const [apiKey, setApiKeyState] = useState<string>(() => loadStoredApiKey());
+  const [isApiKeySessionOnly, setIsApiKeySessionOnly] = useState<boolean>(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [undoItem, setUndoItem] = useState<UndoItem | null>(null);
@@ -138,9 +140,23 @@ export function usePlcWorkspace(): UsePlcWorkspaceResult {
     [workspace.config.budgetRules, workspace.logs, workspace.receipts, workspace.config.members],
   );
 
-  const setApiKey = useCallback((nextKey: string) => {
-    setApiKeyState(nextKey);
-    saveStoredApiKey(nextKey);
+  const setApiKey = useCallback((nextKey: string, options?: { persist?: boolean }) => {
+    const trimmed = nextKey.trim();
+    const shouldPersist = options?.persist ?? true;
+    setApiKeyState(trimmed);
+    if (!trimmed) {
+      setIsApiKeySessionOnly(false);
+      saveStoredApiKey('');
+      return;
+    }
+    if (shouldPersist) {
+      setIsApiKeySessionOnly(false);
+      saveStoredApiKey(trimmed);
+    } else {
+      setIsApiKeySessionOnly(true);
+      // 공용 PC 보호: 기존에 localStorage에 남아있던 키까지 즉시 삭제
+      saveStoredApiKey('');
+    }
   }, []);
 
   const updateConfig = useCallback((updater: (prev: PlcConfig) => PlcConfig) => {
@@ -343,6 +359,7 @@ export function usePlcWorkspace(): UsePlcWorkspaceResult {
     workspacesMeta,
     audit,
     apiKey,
+    isApiKeySessionOnly,
     isHydrated,
     saveStatus,
     undoItem,

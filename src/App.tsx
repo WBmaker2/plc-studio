@@ -66,6 +66,7 @@ export default function App() {
     workspacesMeta,
     audit,
     apiKey,
+    isApiKeySessionOnly,
     saveStatus,
     undoItem,
     clearUndo,
@@ -179,6 +180,7 @@ export default function App() {
         config={workspace.config}
         audit={audit}
         hasApiKey={Boolean(apiKey.trim())}
+        isApiKeySessionOnly={isApiKeySessionOnly}
         saveStatus={saveStatus}
         isExportingZip={isExportingZip}
         onSwitchWorkspace={(id) => {
@@ -395,6 +397,7 @@ export default function App() {
             open={settingsOpen}
             onClose={() => setSettingsOpen(false)}
             apiKey={apiKey}
+            isApiKeySessionOnly={isApiKeySessionOnly}
             activeWorkspaceId={workspace.id}
             workspacesMeta={workspacesMeta}
             communityName={workspace.config.communityName}

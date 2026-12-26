@@ -25,11 +25,12 @@ interface BackupRestoreModalProps {
   open: boolean;
   onClose: () => void;
   apiKey: string;
+  isApiKeySessionOnly: boolean;
   activeWorkspaceId?: string;
   workspacesMeta: WorkspaceSummaryMeta[];
   communityName: string;
   academicYear: number;
-  onSaveApiKey: (key: string) => void;
+  onSaveApiKey: (key: string, options?: { persist?: boolean }) => void;
   onSwitchWorkspace: (id: string) => Promise<void>;
   onCreateNewWorkspace: (name?: string) => Promise<void>;
   onRolloverToNextYear: () => Promise<void>;
@@ -45,6 +46,7 @@ export function BackupRestoreModal({
   open,
   onClose,
   apiKey,
+  isApiKeySessionOnly,
   activeWorkspaceId,
   workspacesMeta,
   communityName,
@@ -63,8 +65,10 @@ export function BackupRestoreModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const apiKeyId = useId();
+  const sharedPcId = useId();
   const newWsId = useId();
   const [draftKey, setDraftKey] = useState(apiKey);
+  const [doNotPersistKey, setDoNotPersistKey] = useState(isApiKeySessionOnly);
   const [newWsName, setNewWsName] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
@@ -76,7 +80,8 @@ export function BackupRestoreModal({
 
   useEffect(() => {
     setDraftKey(apiKey);
-  }, [apiKey, open]);
+    setDoNotPersistKey(isApiKeySessionOnly);
+  }, [apiKey, isApiKeySessionOnly, open]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -120,13 +125,28 @@ export function BackupRestoreModal({
 
   const handleSaveKeySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveApiKey(draftKey);
+    const persist = !doNotPersistKey;
+    onSaveApiKey(draftKey, { persist });
     setStatusMessage({
       type: 'success',
-      text: draftKey.trim()
-        ? 'Gemini API 키가 이 브라우저 로컬에 저장되었습니다.'
-        : '저장된 API 키가 제거되었습니다.',
+      text: !draftKey.trim()
+        ? '저장된 API 키가 제거되었습니다.'
+        : persist
+          ? 'Gemini API 키가 이 브라우저 로컬에 저장되었습니다.'
+          : '공용 PC 임시 모드로 적용되었습니다. 브라우저에 저장되지 않으며 탭/창을 닫으면 자동 삭제됩니다.',
     });
+  };
+
+  const handleToggleSharedPc = (checked: boolean) => {
+    setDoNotPersistKey(checked);
+    // 공용 PC 옵션을 켜면 이미 localStorage에 저장돼 있던 키를 즉시 제거하고 메모리에만 유지
+    if (checked && apiKey.trim()) {
+      onSaveApiKey(apiKey, { persist: false });
+      setStatusMessage({
+        type: 'success',
+        text: '브라우저 저장소(localStorage)에서 API 키를 즉시 삭제했습니다. 현재 탭 메모리에만 임시 유지됩니다.',
+      });
+    }
   };
 
   const handleCreateWorkspace = async () => {
@@ -274,8 +294,45 @@ export function BackupRestoreModal({
                   type="submit"
                   className="shrink-0 rounded-lg bg-[#1E4D3B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#163B2D] cursor-pointer"
                 >
-                  키 저장
+                  {doNotPersistKey ? '임시 적용' : '키 저장'}
                 </button>
+                {apiKey.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftKey('');
+                      onSaveApiKey('', { persist: false });
+                      setStatusMessage({
+                        type: 'success',
+                        text: 'API 키를 메모리와 브라우저 저장소에서 모두 삭제했습니다.',
+                      });
+                    }}
+                    className="shrink-0 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                  >
+                    키 삭제
+                  </button>
+                )}
+              </div>
+
+              {/* 공용 PC 저장 안 함 체크박스 */}
+              <div className="flex items-start gap-2 rounded-lg border border-[#E2DFD5] bg-white px-3 py-2">
+                <input
+                  id={sharedPcId}
+                  name="doNotPersistApiKey"
+                  type="checkbox"
+                  checked={doNotPersistKey}
+                  onChange={(e) => handleToggleSharedPc(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#1E4D3B] cursor-pointer"
+                />
+                <label
+                  htmlFor={sharedPcId}
+                  className="text-xs leading-snug text-[#1C1B18] cursor-pointer"
+                >
+                  <strong className="font-semibold">공용 PC에서 키를 저장하지 않음</strong>{' '}
+                  <span className="text-[#5C5A52]">
+                    (학교 교무실·수업용 공용 PC 권장 — 브라우저에 저장하지 않고 현재 탭을 닫으면 자동 삭제)
+                  </span>
+                </label>
               </div>
               <div className="flex items-center justify-between pt-1 text-[11px] text-[#5C5A52]">
                 <span className="inline-flex items-center gap-1 text-[#1E4D3B]">

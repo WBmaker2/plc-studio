@@ -120,6 +120,26 @@ try {
   }
   console.log(`✓ 6종 .hwpx ZIP download (${zipDownload.suggestedFilename()})`);
 
+  // 7) Shared PC API key non-persistence checkbox verification
+  await page.locator('header').getByRole('button', { name: /^API 키/ }).click();
+  const settingsDialog = page.locator('dialog[open]');
+  await settingsDialog.waitFor({ state: 'visible', timeout: 3000 });
+  await settingsDialog.locator('input[name="geminiApiKey"]').fill('AIzaSyTestSharedPcKey123');
+  await settingsDialog.locator('input[name="doNotPersistApiKey"]').check();
+  await settingsDialog.getByRole('button', { name: '임시 적용' }).click();
+  const storedKey = await page.evaluate(() =>
+    window.localStorage.getItem('plc-studio-gemini-api-key'),
+  );
+  if (storedKey !== null) {
+    throw new Error(`Expected localStorage key to be null on shared PC mode, got: ${storedKey}`);
+  }
+  await settingsDialog.getByRole('button', { name: '닫기' }).click();
+  const headerAfterTempKey = await page.locator('header').innerText();
+  if (!headerAfterTempKey.includes('API 키 (임시)')) {
+    throw new Error(`Expected 'API 키 (임시)' in header, got: ${headerAfterTempKey}`);
+  }
+  console.log('✓ Shared PC API key non-persistence mode verified');
+
   if (consoleErrors.length > 0 || pageErrors.length > 0) {
     throw new Error(`Errors detected: ${JSON.stringify({ consoleErrors, pageErrors })}`);
   }
